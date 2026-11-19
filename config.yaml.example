@@ -1,0 +1,47 @@
+# ========================================
+# NcatBot 配置文件示例
+# 复制为 config.yaml 后按需修改；config.yaml 已被 .gitignore 忽略
+# ========================================
+
+# QQ 机器人配置
+bot_uin: '123456'                  # 启动时由 src/utils/napcat_sync.py 自动识别并写回
+root: '100000000'                  # 管理员 QQ 号（占位符）
+
+# 模型配置统一放在 .env：
+#   OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL
+# 不要在本文件写入任何密钥
+
+# NapCat 适配器配置
+adapters:
+  - type: napcat
+    platform: qq
+    enabled: true
+    config:
+      ws_uri: ws://localhost:3001         # WebSocket 地址
+      ws_token: napcat_ws                 # Token（需与 NapCat 配置一致）
+      enable_webui: true
+      webui_token: ''                     # WebUI 登录密码（按需填写）
+      skip_setup: true                     # 手动版 NapCat：只连接，不自动安装/启动
+
+# 插件配置
+plugin:
+  load_plugin: true                       # 启用插件系统
+  plugins_dir: plugins                    # 插件目录
+  hot_reload: true                        # 热重载
+  auto_install_pip_deps: true
+  skip_pip_install_confirm: false
+  enable_builtin_commands: true
+  builtin_commands_group_allowed: false
+
+# 其他配置
+skip_napcat_install_confirm: false
+skip_ncatbot_install_check: false
+check_ncatbot_update: true
+debug: false
+enable_webui_interaction: true
+websocket_timeout: 15
+
+logging:
+  event_log_format: summary
+  event_log_levels:
+    meta_event: NONE

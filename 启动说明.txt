@@ -1,0 +1,23 @@
+🚀 QQ 机器人启动步骤
+====================
+
+1️⃣ 启动 NapCat
+   双击运行：start_napcat.bat
+   - 会弹出窗口显示日志
+   - 第一次需要扫码登录
+   - 扫码路径：d:\agent\napcat_manual\napcat\cache\qrcode.png
+   - 或者打开 WebUI：http://127.0.0.1:6099
+   - 等待显示 "登录成功" 或 "WebSocket server started"
+
+2️⃣ 启动机器人
+   双击运行：start_bot.bat
+   - 会显示 "🤖 NcatBot 最小启动测试"
+   - 看到 "Bot started successfully" 说明成功
+
+3️⃣ 测试
+   - 用大号 QQ（1460******）给小号（2257******）发私聊
+   - 机器人会回复："你说：XXX"
+   - 群聊只打印日志，不回复
+
+====================
+⚠️ 注意：必须先启动 NapCat，等登录成功后，再启动机器人
