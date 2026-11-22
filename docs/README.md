@@ -63,7 +63,7 @@ docker run -d \
 ## 🚀 启动机器人
 
 ```bash
-python src/main.py
+python bot_main.py
 ```
 
 如果一切正常，你会看到：
@@ -101,8 +101,8 @@ d:\agent\
 ├── config/
 │   ├── config.yaml           # 主配置文件
 │   └── system_prompt.txt     # AI 人设定义
+├── bot_main.py               # 入口文件
 ├── src/
-│   ├── main.py               # 入口文件
 │   ├── config.py             # 配置加载
 │   ├── qq/
 │   │   ├── listener.py       # 消息监听

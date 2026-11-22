@@ -1,35 +1,32 @@
 """
 配置加载模块
+
+配置来源约定（各司其职，避免分散）：
+- `.env`：应用配置与密钥（LLM、OWNER_QQ、对话、日志）。不提交仓库。
+- `config.yaml`：NcatBot 框架配置（QQ 账号、WebSocket、插件）。不提交仓库。
+- `*.example`：脱敏模板。
+
+应用代码只通过本模块读取配置；NcatBot 的 YAML 统一由
+`load_napcat_config()` 读取，其他模块不要自行解析 config.yaml。
 """
 import os
 from pathlib import Path
 from typing import Optional
+
 import yaml
 from dotenv import load_dotenv
 from pydantic import BaseModel
 
-# 加载 .env 文件
+# 加载 .env 文件（默认不覆盖已存在的环境变量）
 load_dotenv()
 
 # 项目根目录
 ROOT_DIR = Path(__file__).parent.parent
-
-
-class BotConfig(BaseModel):
-    """机器人配置"""
-    qq_id: int
-    name: str
-
-
-class OneBotConfig(BaseModel):
-    """OneBot 配置"""
-    ws_url: str
-    http_url: str = "http://127.0.0.1:3000"
-    reconnect_interval: int = 5
+CONFIG_YAML = ROOT_DIR / "config.yaml"
 
 
 class OpenAIConfig(BaseModel):
-    """OpenAI 配置"""
+    """OpenAI 兼容接口配置"""
     api_key: str
     base_url: Optional[str] = None
     model: str = "gpt-4"
@@ -40,14 +37,12 @@ class OpenAIConfig(BaseModel):
 class ConversationConfig(BaseModel):
     """对话配置"""
     max_history_turns: int = 10
-    reply_delay: float = 1.5
 
 
 class Config:
-    """全局配置"""
-    
+    """应用配置（来自 .env）"""
+
     def __init__(self):
-        # NcatBot 版本：不依赖旧的 config.yaml，直接从环境变量读取
         self.openai = OpenAIConfig(
             api_key=os.getenv('OPENAI_API_KEY', ''),
             base_url=os.getenv('OPENAI_BASE_URL'),
@@ -58,21 +53,50 @@ class Config:
         self.conversation = ConversationConfig(
             max_history_turns=int(os.getenv('MAX_HISTORY_TURNS', '10'))
         )
-        
+
+        # 唯一 owner：非 owner 私聊不触发 LLM
+        self.owner_qq = os.getenv('OWNER_QQ', '').strip()
+
         # 加载 System Prompt（简化版默认人设）
-        self.system_prompt = os.getenv('SYSTEM_PROMPT', 
+        self.system_prompt = os.getenv('SYSTEM_PROMPT',
             "你是一个友好、幽默的 AI 助手，喜欢用轻松的语气和用户聊天。")
-        
+
         # 日志级别
-        self.log_level = os.getenv('LOG_LEVEL', 'INFO')
-    
+        self.log_level = os.getenv('LOG_LEVEL', 'INFO').upper()
+
     def validate(self) -> bool:
-        """验证配置是否完整"""
+        """验证必填配置；只报告变量名，不打印值。"""
+        missing = []
         if not self.openai.api_key:
-            raise ValueError("OpenAI API Key 未配置，请在 .env 文件中设置 OPENAI_API_KEY")
+            missing.append('OPENAI_API_KEY')
+        if not self.owner_qq:
+            missing.append('OWNER_QQ')
+        if missing:
+            raise ValueError(
+                "缺少必填配置: " + ", ".join(missing) + "（请在 .env 中填写）"
+            )
         return True
 
+    def is_owner(self, qq: str | int) -> bool:
+        """判断是否为唯一 owner。"""
+        return bool(self.owner_qq) and str(qq).strip() == self.owner_qq
 
-# 全局配置实例
+
+def load_napcat_config() -> dict:
+    """读取 config.yaml 中 napcat 适配器的 config 段。
+
+    config.yaml 只属于 NcatBot；应用代码通过本函数访问，避免到处解析 YAML。
+    """
+    if not CONFIG_YAML.exists():
+        return {}
+    with CONFIG_YAML.open(encoding="utf-8") as f:
+        cfg = yaml.safe_load(f) or {}
+    for adapter in cfg.get("adapters", []):
+        if adapter.get("type") == "napcat":
+            return adapter.get("config", {}) or {}
+    return {}
+
+
+# 全局配置实例（导入时 fail fast）
 config = Config()
 config.validate()

@@ -11,22 +11,11 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from pathlib import Path
 from urllib.parse import quote
 
 import websockets
-import yaml
 
-CONFIG_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
-
-
-def _load_napcat_config() -> dict:
-    with CONFIG_PATH.open(encoding="utf-8") as f:
-        cfg = yaml.safe_load(f) or {}
-    for adapter in cfg.get("adapters", []):
-        if adapter.get("type") == "napcat":
-            return adapter.get("config", {}) or {}
-    return {}
+from src.config import CONFIG_YAML, load_napcat_config
 
 
 async def _read_self_id(ws_uri: str, token: str, timeout: float = 10.0) -> str | None:
@@ -60,7 +49,7 @@ def sync_bot_uin() -> str | None:
     Returns:
         当前登录的 QQ 号；连接/解析失败返回 None。
     """
-    napcat = _load_napcat_config()
+    napcat = load_napcat_config()
     ws_uri = napcat.get("ws_uri", "ws://localhost:3001")
     token = napcat.get("ws_token", "") or ""
 
@@ -76,7 +65,7 @@ def sync_bot_uin() -> str | None:
         print("[boot] 已连接 NapCat，但未获取到登录账号 self_id")
         return None
 
-    text = CONFIG_PATH.read_text(encoding="utf-8")
+    text = CONFIG_YAML.read_text(encoding="utf-8")
     new_text, count = re.subn(
         r"(?m)^bot_uin:\s*.*$",
         f"bot_uin: '{self_id}'              # 机器人 QQ 号（启动时自动识别）",
@@ -84,7 +73,7 @@ def sync_bot_uin() -> str | None:
         count=1,
     )
     if count and new_text != text:
-        CONFIG_PATH.write_text(new_text, encoding="utf-8")
+        CONFIG_YAML.write_text(new_text, encoding="utf-8")
         print(f"[boot] 已自动同步 bot_uin = {self_id}")
     else:
         print(f"[boot] 当前登录账号: {self_id}")

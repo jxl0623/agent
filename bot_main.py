@@ -1,7 +1,8 @@
 """
 赛博助手 - NcatBot 启动版
 
-- 私聊：调用大模型进行 AI 对话（带上下文记忆），支持 /clear、/help
+- 私聊：仅 owner（OWNER_QQ）可用；调用大模型进行 AI 对话（带上下文记忆），支持 /clear、/help
+- 非 owner 私聊：只打印日志，不回复、不触发 LLM
 - 群聊：仅打印日志，不回复（避免打扰）
 
 运行方式：python bot_main.py
@@ -10,6 +11,7 @@ from ncatbot.app import BotClient
 from ncatbot.core import registrar
 from ncatbot.event.qq import GroupMessageEvent, PrivateMessageEvent
 
+from src.config import config
 from src.llm.client import llm_client
 from src.llm.context import conversation_manager
 from src.utils.napcat_sync import sync_bot_uin
@@ -31,6 +33,12 @@ async def on_private(event: PrivateMessageEvent):
         return
 
     user_id = str(event.user_id)
+
+    # owner 白名单：非 owner 私聊只记录日志，不触发 LLM
+    if not config.is_owner(user_id):
+        print(f"[忽略非 owner 私聊] {user_id}: {message}")
+        return
+
     print(f"[收到私聊] {user_id}: {message}")
 
     try:
@@ -77,7 +85,8 @@ if __name__ == "__main__":
     print("=" * 60)
     print("🤖 赛博助手启动中...")
     print("=" * 60)
-    print("✓ 私聊接入 AI 对话")
+    print("✓ 私聊接入 AI 对话（仅 owner）")
+    print("✓ owner 白名单已启用")
     print("✓ 群聊只打印日志，不回复")
     print("=" * 60)
     bot.run()

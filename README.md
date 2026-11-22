@@ -26,6 +26,7 @@
 | QQ 私聊 AI 对话（NcatBot → LLM） | ✅ 已实现 |
 | 每用户最近 10 轮内存上下文 | ✅ 已实现 |
 | `/clear`、`/help` | ✅ 已实现 |
+| owner 白名单（非主人私聊不触发 AI） | ✅ 已实现 |
 | 纯文本回复（不引用原消息） | ✅ 已实现 |
 | 群聊仅记录日志、不回复 | ✅ 已实现 |
 | 机器人 QQ 号启动自动同步 | ✅ 已实现 |
@@ -104,6 +105,7 @@ copy .env.example .env
 在 `.env` 中填写：
 
 ```env
+OWNER_QQ=your_qq
 OPENAI_API_KEY=your_api_key
 OPENAI_BASE_URL=https://www.yyapi.cloud/v1
 OPENAI_MODEL=claude-sonnet-5
@@ -157,7 +159,7 @@ netstat -ano | findstr :3001
 ├─ .env.example             # 环境变量模板
 ├─ requirements.txt
 ├─ src/
-│  ├─ config.py             # .env / pydantic 校验
+│  ├─ config.py             # 应用配置 / owner 白名单 / NapCat YAML 读取
 │  ├─ llm/
 │  │  ├─ client.py          # AsyncOpenAI 封装
 │  │  └─ context.py         # 内存上下文（待迁移到 SQLite）

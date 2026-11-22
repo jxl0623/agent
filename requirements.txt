@@ -15,6 +15,12 @@ pydantic==2.14.3
 # 日志
 loguru==0.8.0
 
+# 后台调度（M0-1 定稿：APScheduler AsyncIOScheduler 跑在 NcatBot 事件循环内）
+apscheduler==3.11.3
+
+# 新闻 RSS/Atom 解析（M0-4 / M2-1）
+feedparser==6.0.14
+
 # 异步网络（src/utils/napcat_sync.py 直接使用 websockets）
 websockets==17.4
 aiohttp==3.14.5
