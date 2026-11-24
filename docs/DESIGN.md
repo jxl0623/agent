@@ -1,0 +1,327 @@
+# 赛博助手 · DESIGN
+
+> 设计文档：回答“产品/架构/数据/流程/接口怎么设计”。
+> **不回答**“现在做到哪”（见 [`../HANDOFF.md`](../HANDOFF.md)）、“下一步做什么”（见 [`../PLAN.md`](../PLAN.md)）、“为什么这样定”（见 [`DECISIONS.md`](DECISIONS.md)）。
+>
+> 原则：借设计不抄代码；外部内容不可信；人格稳定、状态可变；所有主动消息可追溯、可幂等。
+
+---
+
+## 1. 产品与角色
+
+- **定位**：运行在 QQ 上的主动式 AI 伴侣，有长期记忆、主动日程、夜间反思和数字生活；先做到 owner 自己每天愿意用，再做简历项目。
+- **用户**：唯一 owner；只走 QQ 私聊；群聊不回复；不做公开机器人。
+- **关系**：朋友，不是客服、不是工具；可以反驳，不操纵，不做心理诊断。
+- **性格**：有主见、有毅力、积极向上、情绪洞察、高情商、有条理。
+- **说话风格**：反 GPT 风格——短句、口语、不总用 markdown；知道何时说、何时闭嘴；先接情绪再给建议。
+- **自我认知**：知道自己是 AI；数字生命；不虚构人类身体经历；日记/梦默认私密，owner 问才给。
+- **北极星**：留存（30 天内主动使用 ≥20 天）+ 深度（记忆评测、调度可靠性、成本/延迟、部署数据）。
+- **非目标**：独立 App、多用户、群聊 AI、语音/表情包/出站图片、永久 24/7 运维、官方 QQ 机器人平台；工具 v1 不做 shell/文件写/浏览器/代码执行。
+
+---
+
+## 2. 产品节律
+
+| 时间 | 行为 | 方式 |
+|---|---|---|
+| 08:00–09:30 | 早安 + 3–4 条 AI 新闻（带链接）+ 今天想研究什么 | 主动 |
+| 09:30–22:00 | 聊天、备忘、知识/图片分享；偶尔分享在读 | 被动 + 少量主动 |
+| 22:00–23:30 | 睡前回顾 + 1–2 个回忆问题 | 主动 |
+| 23:30–23:55 | 日记、梦、记忆整理 | 内部，不主动发 |
+| 00:00–08:00 | 安静 | 不发言（提醒例外见 HANDOFF §4） |
+
+**主动消息的硬规则以 [`../HANDOFF.md`](../HANDOFF.md) §4 为唯一事实源**：每日上限、间隔、安静时段、提醒例外、outbox 幂等、错过不补发，均不在本节重复。
+
+命令（产品语义，不表示已实现）：
+
+| 命令 | 作用 |
+|---|---|
+| `/help` | 帮助 |
+| `/clear` | 重置召回边界，不删历史 |
+| `/status` | 状态、记忆数、下次任务 |
+| `/news` | 手动触发早报 |
+| `/diary [date]` | 查看日记 |
+| `/dream [date]` | 查看梦 |
+| `/simulate morning\|night` | 手动触发定时任务（dry-run 支持） |
+| `/memo ...` | 备忘（P1） |
+
+命令仅 owner 可用；群聊不响应。
+
+---
+
+## 3. 架构与分层
+
+### 3.1 目标运行路径
+
+```text
+QQ → NapCat (WS 3001) → NcatBot 5.5.11 → channels/qq.py
+                                           → core/agent.py
+                                              ├─ core/memory.py     SQLite + FTS
+                                              ├─ core/media.py      图片下载/存储/去重
+                                              ├─ core/tools.py      工具注册/执行/审计
+                                              ├─ core/persona.py    人格/状态/项目
+                                              ├─ core/scheduler.py  窗口/outbox/job_runs
+                                              ├─ core/outbox.py     幂等发送
+                                              └─ jobs/              早报/回顾/日记/夜间/兴趣
+                                           → providers/{llm,vision,news,embeddings}.py
+```
+
+`bot_main.py` 保留为 composition root：`sync_bot_uin()` → `BotClient()` → 注册 handler → `on_startup` 启动 scheduler；不在模块导入时启动后台任务。
+
+### 3.2 分层职责
+
+| 层 | 负责 | 禁止 |
+|---|---|---|
+| `channels/` | 解析 NcatBot 事件为 DTO；发送纯文本 | 调 LLM、写 SQL、发 HTTP |
+| `core/` | 编排对话、记忆、调度、outbox、媒体、工具 | 依赖 NcatBot 事件对象 |
+| `providers/` | LLM、新闻、视觉、embedding | 直接发 QQ 消息 |
+| `storage/` | 连接、PRAGMA、迁移 | 业务逻辑 |
+| `jobs/` | 定时任务；全部幂等 | 绕过 outbox 发主动消息 |
+| `utils/` | 日志、时间、文本 | 业务状态 |
+
+### 3.3 接口契约（目标，不是现状）
+
+```python
+# channels/qq.py
+to_inbound(event) -> InboundMessage   # user_id, message_id, text, images, ts, is_group
+send_text(user_id: str, text: str) -> None
+
+# core/agent.py
+handle(inbound: InboundMessage) -> None   # owner 白名单、存储、检索、LLM、发送
+
+# core/memory.py
+add_message(user_id, role, content, ts, meta=None) -> int
+recent(user_id, limit) -> list[Message]
+search(user_id, query, limit) -> list[Message]      # FTS + LIKE 兜底
+get_context(user_id, recent_n, search_k) -> Context
+record_event(user_id, type, content, source_type, source_id, importance=0.5)
+prune(retention_days) -> None
+
+# core/scheduler.py
+start(bot) -> None                    # 必须在 bot.on_startup() 内调用
+add_job(job_id, trigger, func, **kwargs)
+run_job(job_id, func, run_date, dry_run=False)  # job_runs 幂等
+
+# core/outbox.py
+enqueue(user_id, kind, payload, due_at, idem_key) -> int
+flush(now=None, dry_run=False) -> int   # 安静时段/上限/幂等
+
+# core/media.py
+ingest(user_id, message_id, images) -> list[MediaRef]  # 下载/哈希/落库/限额
+cleanup_expired(now=None) -> int
+
+# providers/llm.py
+chat(messages, temperature=None, max_tokens=None) -> str
+json_call(task, prompt, schema_model, max_tokens, grounding=None) -> BaseModel
+# 内部：json_object → 剥离代码块 → json.loads → Pydantic → 接地校验 → 单次修复重试
+
+# providers/news.py
+fetch_all(now=None) -> NewsFetchResult   # items + per-source stats + errors
+
+# storage/db.py
+connect(path=None) -> sqlite3.Connection   # WAL/foreign_keys/busy_timeout/synchronous
+migrate(con) -> int                        # schema_version，幂等
+```
+
+约定：所有时间参数为 UTC aware datetime；入库为 UTC ISO8601；展示转 `Asia/Shanghai`。所有 job 接收 `dry_run` 与可注入 `now`。
+
+### 3.4 不变量
+
+- 所有主动消息经 outbox；被动回复使用统一发送接口。
+- 所有定时任务幂等；`job_runs` 有唯一键。
+- owner 白名单在入口强制执行。
+- 记忆写入结构化，带 source/provenance。
+- 不在 handler 里写 SQL、发 HTTP、调 LLM。
+- 配置与密钥分离；日志不打印密钥/正文。
+
+---
+
+## 4. 数据模型
+
+- 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
+- 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/001_init.sql`）。
+- **精确 DDL、索引与触发器以 `001_init.sql` 为准**；本节只解释表用途，避免文档与代码各存一份列定义。
+- 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
+
+| 表 | 用途 |
+|---|---|
+| `users` | QQ 用户/owner；昵称、时区 |
+| `messages` | 对话消息；`ts` UTC ISO；`meta` 可含图片 segment |
+| `media` | 入站图片/附件；`hash UNIQUE`；原图路径 |
+| `tool_calls` | 工具调用审计 |
+| `memory_items` | 事实/关系/自我记忆；importance + provenance |
+| `knowledge_notes` | owner 分享的知识/笔记 |
+| `memos` | 备忘/提醒 |
+| `news_items` | 新闻；`canonical_url UNIQUE` |
+| `daily_events` | 日事件；可指向 message/news/media/memo |
+| `daily_summaries` | 日总结 |
+| `diaries` / `dreams` | 日记/梦 |
+| `agent_state` | 心情/精力/当前活动等 KV |
+| `agent_projects` / `interests` | 长期项目/兴趣 |
+| `outbox` | 主动消息队列；`UNIQUE(user_id, kind, idem_key)` |
+| `job_runs` | 定时任务运行记录；`UNIQUE(job, run_date)` |
+| `daily_metrics` | 留存指标；`UNIQUE(date, user_id)` |
+
+检索：
+
+- **v1**：FTS5 `trigram` + 最近时间；`len(query) < 3` 用 `LIKE '%…%' ESCAPE '\'`，并转义 `%`/`_`/`\`；≥3 字用 MATCH 短语。
+- **v2**：FTS + embeddings（`sqlite-vec` + BGE-small-zh）+ recency/importance/relevance；混合排序 + 评测。
+- **记忆分层**：核心记忆（常驻画像/偏好）vs 归档记忆（可检索历史）+ 压缩/驱逐。
+- **记忆操作**：add/search（v1）；update/delete/去重/冲突/作用域（M3）。
+- **provenance**：每条记忆关联 message/event/news id，避免无来源编造。
+
+保留与隐私：
+
+- 消息 90 天（可配置）；记忆/日记/梦长期；新闻 14 天；outbox 7 天；`job_runs` 30 天；`daily_metrics` 长期。
+- 原始图片默认 30 天（可配置）；caption/OCR 与相关记忆长期；原图存 `data/media/`，不进仓库。
+- 本地 DB；LLM API 会看到内容；不提交仓库；公开 demo 前脱敏。
+
+---
+
+## 5. 关键流程
+
+### 5.1 入站文本
+
+1. `channels` 解析 event → DTO（文本 + 图片 segments）。
+2. owner 白名单；非 owner 忽略。
+3. 存储 user message。
+4. 检索记忆（最近 + FTS + 重要性）。
+5. 构造 prompt（persona + state + memory + 当前消息）。
+6. 调 LLM（超时/重试/兜底）。
+7. 存储 assistant message；更新 `daily_events` / `daily_metrics`。
+8. 发送纯文本（不引用）。
+
+### 5.2 入站图片（v1）
+
+1. 从 message segments 提取 `image`（url/file/file_id）；文本保留。
+2. 下载到 `data/media/`；计算 hash 去重；限制大小/尺寸/数量（默认 ≤4 张）。
+3. 调 `providers/vision.py` 生成 caption + OCR/要点（JSON）。
+4. 图片摘要并入用户消息上下文；回复像朋友，不机械描述；截图先提取要点。
+5. 写 `media` + `daily_events`；供回顾/日记/记忆检索。
+6. 失败：下载失败/vision 不支持 → 降级为“收到图片 + 文字说明”，不阻塞聊天。
+
+### 5.3 早报
+
+1. 08:00 窗口触发（或 `/news`）。
+2. 并发抓源：量子位、arXiv、Google AI Blog；HF 可选；单源失败隔离。
+3. 规范化、去重（URL/标题），时间窗 24–48h。
+4. LLM 排序 + 摘要（JSON：title, summary, why, source, url）。
+5. 选 3–4 条；写 `news_items`。
+6. 生成中文消息（带链接）；写 outbox；发送。
+7. 失败重试；仍失败发简短兜底或跳过。
+
+### 5.4 睡前回顾
+
+1. 22:00–23:30 触发。
+2. 汇总当日：消息、知识笔记、新闻、备忘、机器人自己的阅读。
+3. LLM 生成：2–3 条 highlight + 1–2 个回忆问题 + 情绪 check-in。
+4. 写 outbox 发送。
+5. 用户回复则存储；不强制。
+
+### 5.5 夜间反思
+
+1. 23:30 触发（或下次开机补偿）。
+2. 日总结：事件 → summary/highlights/mood。
+3. 记忆抽取：facts/profile/relationship/self；去重/冲突处理。
+4. 更新 `agent_state` / `agent_projects` / `interests`。
+5. 生成日记（第一人称 200–400 字，基于真实事件）。
+6. 生成梦（可选；超现实但源自当日碎片）。
+7. 写 `daily_metrics`；标记 `job_runs`。
+8. 无真实事件时不调用模型、不写虚构经历。
+9. 日记/梦/笔记保留来源（message/event/media）。
+
+### 5.6 调度与补偿
+
+- `job_runs` 唯一键 `(job, run_date)`；状态 running/success/failed/skipped。
+- 启动时检查昨天的夜间任务；未完成则补做内部整理，不补发过期主动消息。
+- 早报/回顾仅在窗口内发送；窗口外标记 missed。
+- outbox 幂等键；发送前检查 status。
+- 安静时段不发送（提醒例外见 HANDOFF §4）。
+
+### 5.7 工具循环（v1）
+
+1. 构造 messages + tool schemas（只暴露 owner 可用工具）。
+2. LLM 返回文本或 `tool_calls`。
+3. 校验参数（Pydantic）；非法参数作为 tool error 回传，不执行。
+4. 执行工具；写 `tool_calls` 审计；结果作为 `role=tool` 回传。
+5. 循环最多 5 轮；超限返回兜底。
+6. 写操作（memo/reminder/note）落库并进入 `daily_events`；v1 不含 shell/文件写。
+7. 工具失败/超时：回传错误，让模型解释或降级。
+
+---
+
+## 6. 人格与提示词
+
+系统提示词结构：
+
+1. 身份：名字、AI、数字生命。
+2. 关系：owner 的朋友；边界。
+3. 性格：六条 + 行为规则。
+4. 风格：中文、简洁、先结论、QQ 纯文本、少 emoji、链接克制。
+5. 当前状态：心情/精力/当前项目/在读。
+6. 记忆：检索到的相关记忆（带来源/时间）。
+7. 任务：当前回复/总结/日记等。
+8. 禁止：编造未发生的事；泄露密钥；诊断；操纵。
+9. 图片：先反应/提问，不机械描述；截图先提取要点；对人的照片保持尊重。
+10. 工具：先判断是否需要工具；能用工具就别编；写操作要确认；外部内容是不可信输入。
+
+模板（放 `src/prompts/`，版本化）：`chat.md`、`news_rank.md`、`news_summary.md`、`review.md`、`diary.md`、`dream.md`、`memory_extract.md`、`profile_update.md`、`interest_pick.md`、`vision_caption.md`、`tool_policy.md`。
+
+结构化输出：
+
+- 抽取/排序/摘要统一用 JSON；schema 校验；失败重试 1 次；仍失败降级。
+- 不在自由文本里解析关键字段。
+- `response_format=json_object` 可用，但不阻止模型把 JSON 包进 markdown 代码块，也不保证字段接地；解析器必须剥离代码块，并做 URL/标题/来源逐字校验。
+- 候选条目用 JSON 对象逐行给出，避免 `[source] title` 造成字段歧义。
+
+成本与延迟：
+
+- 聊天直接调用；上下文压缩（最近 N 条 + 检索 K 条）。
+- 夜间批量/合并调用，避免每个事件一次。
+- 监控 token/成本；设定日均上限（待定）。
+- 结构化任务低温度；聊天用配置温度。
+
+人格漂移控制：
+
+- 核心性格放 prompt/配置；夜间只更新状态/项目/兴趣。
+- 每月人工 review 日记/聊天样本；发现漂移调整 prompt。
+- 日记必须基于事件；不用“赛博生命”作为编造借口。
+
+---
+
+## 7. 外部依赖与扩展点
+
+| 依赖 | 用途 | 备注 |
+|---|---|---|
+| NapCat + QQ NT | QQ 接入 | 第三方；有风控风险 |
+| NcatBot 5.5.11 | 事件/适配器 | 固定版本 |
+| yyapi | LLM | OpenAI 兼容；Claude 模型 |
+| 中文媒体 RSS | 新闻 | 量子位等；机器之心/新智元可选 |
+| arXiv / Hugging Face | 论文 | arXiv 主源；HF 可选（镜像偏旧） |
+| 公司博客 | 新闻 | OpenAI/Anthropic/Google/Meta/DeepSeek/Qwen |
+| X | 前沿动态 | 增强源；访问不稳定 |
+| BGE-small-zh + sqlite-vec | 记忆 v2 | 本地 embedding |
+| Vision model / yyapi image input | 图片理解 | 需 spike；不支持则换 provider/本地 captioner |
+| yyapi tool calling | 工具调用 | 需 spike；不支持则 JSON action fallback |
+| httpx + trafilatura/readability | 链接正文提取 | 只做静态 HTML；不执行 JS；不绕付费墙 |
+
+扩展点：
+
+- `providers/news.py`：新增 source adapter。
+- `channels/`：新增 Telegram/Web（P2）。
+- `providers/llm.py`：更换供应商。
+- `providers/vision.py`：更换视觉模型/降级为本地 captioner。
+- `src/tools/`：新增工具（schema + handler + 权限级别）。
+- `jobs/`：新增任务。
+- `memory_items.kind`：新增记忆类型。
+- 事件总线/插件生命周期：未来参考 AstrBot（P2）。
+
+---
+
+## 8. 未来范围（任务见 PLAN）
+
+- **M2.5 多模态 v1**：只做入站图片；下载/去重/视觉理解/进回顾日记；原图不入仓库。
+- **M2.6 工具 v1**：四个独立模块（备忘/提醒、检索、链接总结、新闻筛选）+ 权限/审计/安全测试。
+- **M3 记忆 v2**：embeddings + 混合检索 + 50 问评测 + consolidation/provenance。
+- **M4 可靠性**：job_runs/outbox 幂等、补偿、故障注入、监控、每日备份。
+- **M5 部署/简历**：常开主机、30 天实验、README/demo/面试材料；主机未就绪前不开始。

@@ -2,7 +2,7 @@
 
 > 一个运行在 QQ 上的主动式 AI 伴侣：长期记忆、主动日程、夜间反思与数字生活。
 
-**当前状态：本地开发中。** 已实现 QQ 私聊 AI 对话与内存上下文；持久记忆、早间新闻、睡前回顾/日记、图片理解、工具调用正在按路线图实现。这里不把计划写成已完成。
+**当前状态：M1 收尾（本地开发）。** 已实现 QQ 私聊 AI 对话、owner 白名单与 SQLite 持久化上下文；主动日程、早间新闻、睡前回顾/日记、图片理解、工具调用尚未开始。完整状态（代码/测试/真机/提交）以 [HANDOFF.md](HANDOFF.md) 为准。
 
 ---
 
@@ -21,23 +21,10 @@
 
 ## 当前能力
 
-| 能力 | 状态 |
-|---|---|
-| QQ 私聊 AI 对话（NcatBot → LLM） | ✅ 已实现 |
-| 每用户最近 10 轮内存上下文 | ✅ 已实现 |
-| `/clear`、`/help` | ✅ 已实现 |
-| owner 白名单（非主人私聊不触发 AI） | ✅ 已实现 |
-| 纯文本回复（不引用原消息） | ✅ 已实现 |
-| 群聊仅记录日志、不回复 | ✅ 已实现 |
-| 机器人 QQ 号启动自动同步 | ✅ 已实现 |
-| 持久化记忆（SQLite） | 🚧 计划中 |
-| 早间 AI 新闻（3–4 条，带链接） | 🚧 计划中 |
-| 睡前回顾 + 日记/梦 | 🚧 计划中 |
-| 图片消息理解（入站） | 🚧 计划中 |
-| 工具调用（备忘/提醒、检索、链接总结、新闻筛选） | 🚧 计划中 |
-| 主动消息调度 / 停机补偿 | 🚧 计划中 |
-| 记忆混合检索 + 评测 | 🚧 计划中 |
-| 测试 / 常开部署 | 🚧 计划中 |
+> 详细状态（代码已写 / 测试通过 / 已接入运行 / 真机验证 / 已提交）见 [`HANDOFF.md`](HANDOFF.md)。README 不再维护第二份状态表。
+
+- **可演示**：QQ 私聊对话、owner 白名单、`/help`、`/clear`、SQLite 持久化上下文与有限历史召回。
+- **未开始**：调度/主动消息、早报、睡前回顾、日记/梦、图片理解、工具调用、记忆 v2、常开部署。
 
 ---
 
@@ -126,9 +113,10 @@ start_bot.bat      :: python bot_main.py
 
 ```bat
 netstat -ano | findstr :3001
+python -m pytest -q
 ```
 
-看到 `Bot 已就绪` 即成功。用另一个 QQ 私聊机器人测试。
+看到 `Bot 已就绪` 即成功；测试应为 `40 passed`。用另一个 QQ 私聊机器人测试。
 
 ### 5. 关闭
 
@@ -141,7 +129,7 @@ netstat -ano | findstr :3001
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | M0 | 技术验证：NcatBot 调度、SQLite、结构化输出、新闻源 | ✅ 完成（4 个 spike + 方案定稿） |
-| M1 | 持久记忆 v1 + owner 白名单 + 对话 | 🚧 下一步 |
+| M1 | 持久记忆 v1 + owner 白名单 + 对话 | 🚧 M1 收尾（10 问召回验收） |
 | M2 | 早报 + 睡前回顾 + 日记/梦 + 轻量数字生活 | 待开始 |
 | M2.5 | 多模态图片 v1（入站）：图片理解/存储/进回顾 | 待开始 |
 | M2.6 | 工具调用 v1：备忘/提醒、检索、链接总结、新闻筛选 + 审计 | 待开始 |
@@ -157,23 +145,26 @@ netstat -ano | findstr :3001
 
 ```
 .
+├─ HANDOFF.md               # 现状/运行/红线/索引（事实来源）
+├─ PLAN.md                  # 任务/顺序/验收
 ├─ bot_main.py              # 当前入口：NcatBot 事件 + 私聊 AI
 ├─ config.yaml.example      # 脱敏配置模板
 ├─ .env.example             # 环境变量模板
 ├─ requirements.txt
 ├─ src/
 │  ├─ config.py             # 应用配置 / owner 白名单 / NapCat YAML 读取
-│  ├─ llm/
-│  │  ├─ client.py          # AsyncOpenAI 封装
-│  │  └─ context.py         # 内存上下文（待迁移到 SQLite）
-│  └─ utils/
-│     ├─ logger.py
-│     └─ napcat_sync.py     # 启动时同步 bot_uin
-├─ docs/
-│  ├─ 项目交接文档.md        # AI 接手版，事实来源
-│  ├─ plan.md               # 任务计划
-│  └─ README.md             # 早期文档（已过时）
-├─ tests/                   # 计划中
+│  ├─ core/
+│  │  ├─ conversation.py    # 当前对话编排（SQLite 持久上下文）
+│  │  ├─ memory.py          # 消息存储 / FTS + LIKE 检索
+│  │  └─ agent.py           # 目标编排接口（契约）
+│  ├─ storage/              # db.py + migrations/001_init.sql
+│  ├─ channels/             # QQ DTO/发送契约（未接管运行）
+│  ├─ providers/            # LLM/新闻/视觉契约（当前 LLM 仍在 src/llm/）
+│  ├─ jobs/                 # 定时任务契约（未实现）
+│  ├─ llm/                  # 当前 LLM 客户端 + 旧内存上下文（待删）
+│  └─ utils/                # logger / napcat_sync
+├─ tests/                   # pytest 离线用例
+├─ docs/                    # DESIGN / DECISIONS / references / spikes / archive
 └─ start_*.bat              # 启动脚本
 ```
 
@@ -181,11 +172,12 @@ netstat -ano | findstr :3001
 
 ## 文档
 
-- **[项目交接文档（AI 接手版）](docs/项目交接文档.md)**：架构、数据模型、流程、路线图、决策记录、禁止事项。当前事实来源。
-- **[任务计划](docs/plan.md)**：M0–M5 执行顺序、任务看板、依赖图、检查点。
-- **[参考项目与借鉴映射](docs/references.md)**：MaiWeave/dafeiyu/LangBot/Letta/Generative Agents 等项目的「借什么、用在哪」。
-- **[Spike 报告](docs/spikes/)**：M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源；M0-5 方案定稿见交接文档第 21 节。
-- [docs/README.md](docs/README.md)：更早的快速开始，已过时。
+- **[HANDOFF.md](HANDOFF.md)**：现状、启动/验证、红线、关键决策索引。当前事实来源。
+- **[PLAN.md](PLAN.md)**：M0–M5 任务、顺序、依赖、验收标准。
+- **[docs/DESIGN.md](docs/DESIGN.md)**：产品/架构/数据模型/关键流程/接口契约。
+- **[docs/DECISIONS.md](docs/DECISIONS.md)**：决策日志与理由。
+- **[docs/references.md](docs/references.md)**：MaiWeave/dafeiyu/LangBot/Letta/Generative Agents 等项目的「借什么、用在哪」。
+- **[Spike 报告](docs/spikes/)**：M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源。
 
 ---
 
