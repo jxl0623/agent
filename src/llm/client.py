@@ -7,6 +7,10 @@ from src.config import config
 from src.utils.logger import logger
 
 
+class LLMError(RuntimeError):
+    """LLM 调用失败。调用方据此区分「模型失败」与「正常回复」。"""
+
+
 class LLMClient:
     """大模型客户端"""
     
@@ -46,13 +50,14 @@ class LLMClient:
             )
             
             reply = response.choices[0].message.content
-            logger.debug(f"LLM 回复: {reply[:100]}...")
+            logger.debug("LLM 回复已收到")
             
             return reply
             
         except Exception as e:
-            logger.error(f"LLM API 调用失败: {e}")
-            return "抱歉，我现在有点累，稍后再聊吧~"
+            # 保留完整堆栈到日志；原始异常通过 __cause__ 链保留
+            logger.opt(exception=e).error("LLM API 调用失败")
+            raise LLMError("LLM API 调用失败") from e
     
     async def chat_with_context(
         self, 
@@ -69,7 +74,8 @@ class LLMClient:
         Returns:
             AI 回复
         """
-        messages = [{"role": "system", "content": config.system_prompt}]
+        messages = [{"role": "system", "content": config.system_prompt +
+                     "\n用简洁自然的中文交流，避免客服腔和不必要的列表；不要编造记忆。"}]
         
         # 添加历史对话
         if history:

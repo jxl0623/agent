@@ -25,9 +25,9 @@ adapters:
 
 # 插件配置
 plugin:
-  load_plugin: true                       # 启用插件系统
-  plugins_dir: plugins                    # 插件目录
-  hot_reload: true                        # 热重载
+  load_plugin: false                      # 本项目暂不使用 NcatBot 插件（业务模块在 src/）
+  plugins_dir: plugins                    # 插件目录（保留）
+  hot_reload: false                       # 未启用插件，无需热重载
   auto_install_pip_deps: true
   skip_pip_install_confirm: false
   enable_builtin_commands: true

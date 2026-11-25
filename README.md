@@ -23,7 +23,7 @@
 
 > 详细状态（代码已写 / 测试通过 / 已接入运行 / 真机验证 / 已提交）见 [`HANDOFF.md`](HANDOFF.md)。README 不再维护第二份状态表。
 
-- **可演示**：QQ 私聊对话、owner 白名单、`/help`、`/clear`、SQLite 持久化上下文与有限历史召回。
+- **可演示**：QQ 私聊对话、owner 白名单、`/help`、`/clear`、`/status`（已真机验证，新增命令计数待验证）、每日消息/命令指标（离线通过）、SQLite 持久化上下文与有限历史召回。
 - **未开始**：调度/主动消息、早报、睡前回顾、日记/梦、图片理解、工具调用、记忆 v2、常开部署。
 
 ---
@@ -116,7 +116,16 @@ netstat -ano | findstr :3001
 python -m pytest -q
 ```
 
-看到 `Bot 已就绪` 即成功；测试应为 `40 passed`。用另一个 QQ 私聊机器人测试。
+看到 `Bot 已就绪` 即成功；测试应为 `97 passed`。用另一个 QQ 私聊机器人测试。
+
+离线召回评测：
+
+```bat
+python -m scripts.eval_recall --seed
+python -m scripts.eval_recall --db data/agent.db
+```
+
+受控样本库 10/10；正式库只读快照 1/10（样本未完整覆盖且受 `/clear` 边界约束）。这是关键词证据召回，不是模型最终回答准确率；样本来源、只读方式和报告说明见 [评测文档](tests/eval/README.md)。
 
 ### 5. 关闭
 
@@ -129,7 +138,7 @@ python -m pytest -q
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | M0 | 技术验证：NcatBot 调度、SQLite、结构化输出、新闻源 | ✅ 完成（4 个 spike + 方案定稿） |
-| M1 | 持久记忆 v1 + owner 白名单 + 对话 | 🚧 M1 收尾（10 问召回验收） |
+| M1 | 持久记忆 v1 + owner 白名单 + 对话 | ✅ M1 收尾完成（召回评测、`/status`、每日指标、死代码清理与 M1 代码提交） |
 | M2 | 早报 + 睡前回顾 + 日记/梦 + 轻量数字生活 | 待开始 |
 | M2.5 | 多模态图片 v1（入站）：图片理解/存储/进回顾 | 待开始 |
 | M2.6 | 工具调用 v1：备忘/提醒、检索、链接总结、新闻筛选 + 审计 | 待开始 |
@@ -161,10 +170,10 @@ python -m pytest -q
 │  ├─ channels/             # QQ DTO/发送契约（未接管运行）
 │  ├─ providers/            # LLM/新闻/视觉契约（当前 LLM 仍在 src/llm/）
 │  ├─ jobs/                 # 定时任务契约（未实现）
-│  ├─ llm/                  # 当前 LLM 客户端 + 旧内存上下文（待删）
+│  ├─ llm/                  # 当前 LLM 客户端
 │  └─ utils/                # logger / napcat_sync
 ├─ tests/                   # pytest 离线用例
-├─ docs/                    # DESIGN / DECISIONS / references / spikes / archive
+├─ docs/                    # DESIGN / DECISIONS / references / spikes
 └─ start_*.bat              # 启动脚本
 ```
 

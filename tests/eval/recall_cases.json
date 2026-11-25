@@ -1,0 +1,122 @@
+[
+  {
+    "id": "owner-01",
+    "question": "我之前说的虚构项目代号是什么？",
+    "query": "虚构项目代号",
+    "expected_answer": "青禾731",
+    "source": {
+      "kind": "owner_test_sanitized",
+      "reference": "2026-11-24 owner manual test; fictional code only"
+    },
+    "category": "project",
+    "source_message": "记住一条测试信息：虚构项目代号是青禾731。"
+  },
+  {
+    "id": "owner-02",
+    "question": "新的测试代号是什么？",
+    "query": "新的测试代号",
+    "expected_answer": "橙子42",
+    "source": {
+      "kind": "owner_test_sanitized",
+      "reference": "2026-11-24 owner manual test; fictional code only"
+    },
+    "category": "clear_new_context",
+    "source_message": "记住，新的测试代号是橙子42。"
+  },
+  {
+    "id": "owner-03",
+    "question": "重启测试代号是什么？",
+    "query": "重启测试代号",
+    "expected_answer": "松果58",
+    "source": {
+      "kind": "owner_test_sanitized",
+      "reference": "2026-11-24 owner manual test; fictional code only"
+    },
+    "category": "restart",
+    "source_message": "记住，重启测试代号是松果58。"
+  },
+  {
+    "id": "seed-04",
+    "question": "我喜欢什么面食？",
+    "query": "面食",
+    "expected_answer": "牛肉面",
+    "source": {
+      "kind": "seed",
+      "reference": "synthetic example; not an owner fact"
+    },
+    "category": "preference_short_like",
+    "source_message": "我喜欢的面食是牛肉面。"
+  },
+  {
+    "id": "seed-05",
+    "question": "我的虚构纪念日是哪天？",
+    "query": "纪念日",
+    "expected_answer": "六月十二日",
+    "source": {
+      "kind": "seed",
+      "reference": "synthetic example; not an owner fact"
+    },
+    "category": "date_fts",
+    "source_message": "测试设定：纪念日是六月十二日。"
+  },
+  {
+    "id": "seed-06",
+    "question": "我正在学习哪门语言？",
+    "query": "学习语言",
+    "expected_answer": "日语",
+    "source": {
+      "kind": "seed",
+      "reference": "synthetic example; not an owner fact"
+    },
+    "category": "project_fts",
+    "source_message": "测试设定：学习语言是日语。"
+  },
+  {
+    "id": "seed-07",
+    "question": "虚构宠物叫什么？",
+    "query": "宠物",
+    "expected_answer": "小满",
+    "source": {
+      "kind": "seed",
+      "reference": "synthetic example; not an owner fact"
+    },
+    "category": "personal_fact_short_like",
+    "source_message": "测试设定：宠物叫小满。"
+  },
+  {
+    "id": "seed-08",
+    "question": "我常用的编辑器是什么？",
+    "query": "编辑器",
+    "expected_answer": "VS Code",
+    "source": {
+      "kind": "seed",
+      "reference": "synthetic example; not an owner fact"
+    },
+    "category": "tool_fts",
+    "source_message": "测试设定：常用的编辑器是 VS Code。"
+  },
+  {
+    "id": "seed-09",
+    "question": "我想去哪个城市旅行？",
+    "query": "旅行",
+    "expected_answer": "京都",
+    "source": {
+      "kind": "seed",
+      "reference": "synthetic example; not an owner fact"
+    },
+    "category": "plan_short_like",
+    "source_message": "测试设定：下一次旅行想去京都。"
+  },
+  {
+    "id": "seed-10",
+    "question": "我最喜欢的饮品是什么？",
+    "query": "饮品",
+    "expected_answer": "乌龙茶",
+    "source": {
+      "kind": "seed",
+      "reference": "synthetic example; not an owner fact"
+    },
+    "category": "preference_short_like",
+    "source_message": "测试设定：喜欢的饮品是乌龙茶。"
+  }
+]

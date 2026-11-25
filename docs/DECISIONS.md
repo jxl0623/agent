@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D30` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D35` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -21,7 +21,7 @@
 | D13 | 2026-11-21 | 30 天实验作为北极星 | 留存 + 深度双目标；避免纯 demo |
 | D14 | 2026-11-21 | 早报 3–4 条带链接；X 作为增强源 | 用户要求；X 访问不稳定，不阻塞主流程 |
 | D15 | 2026-11-21 | 日记/梦默认私密、按需查看 | 用户要求；保护隐私 |
-| D16 | 2026-11-21 | 主动消息每天 3–4 条，安静时段 00:00–08:00 | 防打扰/风控；具体豁免见 D29 |
+| D16 | 2026-11-21 | 社交/生活类主动消息每天 3–4 条，安静时段 00:00–08:00 | 防打扰/风控；提醒例外与独立额度见 D29/D31 |
 | D17 | 2026-11-21 | 调度用 APScheduler `AsyncIOScheduler`，在 `on_startup` 启动 | M0-1 离线 + 真机验证通过；内置 `time_task` 仅 fallback |
 | D18 | 2026-11-21 | 多模态 v1 只做入站图片；语音/表情包/出站图片延后 | 控制范围；先满足“分享图片” |
 | D19 | 2026-11-22 | 工具调用 v1 只做安全工具；收敛为四模块 | 备忘/提醒、检索、链接总结、新闻筛选；shell/文件写/浏览器/代码执行放 v2 |
@@ -34,5 +34,12 @@
 | D26 | 2026-11-22 | 配置分工：`.env` 管应用/密钥，`config.yaml` 只归属 NcatBot | 消除配置分散和重复解析 YAML |
 | D27 | 2026-11-23 | 暂不启用 NcatBot 插件系统（`load_plugin`/`hot_reload` 关闭） | 业务模块按计划放 `src/`；避免插件生命周期与调度纠缠 |
 | D28 | 2026-11-23 | 对话接入 SQLite 持久记忆；`/clear` 只设召回边界、不删历史 | 跨重启保留上下文；用户可随时“重新开始”但不丢数据 |
-| D29 | 2026-11-24 | 安静时段规则澄清：社交/生活类主动消息硬禁止；**显式提醒是唯一例外**（默认允许，可配置关闭）；每日主动默认 3 条、硬上限 4 条、间隔 ≥90 分钟 | 解决原文“硬禁止”与“提醒例外”的冲突；把例外收敛到一个开关 |
+| D29 | 2026-11-24 | 安静时段规则澄清：社交/生活类主动消息硬禁止；**显式提醒是唯一例外**（默认允许，可配置关闭；关闭时顺延到 08:00） | 解决原文“硬禁止”与“提醒例外”的冲突；测试必须区分社交与提醒 |
 | D30 | 2026-11-24 | 文档治理：HANDOFF 只写现状/运行/红线/索引；PLAN 只写任务/顺序/验收；DECISIONS 写决策；DESIGN 写设计 | 单一事实源；禁止同一状态在多个文档重复定义 |
+| D31 | 2026-11-24 | 主动消息分两类：社交/生活类默认 3 条/天、硬上限 4、间隔 ≥90 分钟；提醒不占社交额度、不受 90 分钟间隔限制，单独上限默认 20 条/天 | 旧文档未定义提醒是否占额度，会导致超额或漏发 |
+| D32 | 2026-11-24 | outbox 幂等键按 kind 定义：morning_news/bedtime_review=run_date；share/proactive_chat=事件 id/uuid；reminder=reminder_id+due_at；禁止一律用 date | 旧文档 (user_id,kind,date) 会让同日多个提醒冲突；reminder_id+due_at 同时支持重复提醒和改期 |
+| D33 | 2026-11-24 | outbox 状态机：pending/sending/sent/failed/missed/skipped/cancelled；missed=窗口过期，skipped=策略阻止；job_runs 独立用 running/success/failed/skipped；额度按 sent 计数 | 旧文档未定义 status 枚举和 missed 归属，测试无法断言 |
+| D34 | 2026-11-24 | 提醒用独立 `reminders` 表，不复用 `memos`；`status ∈ {pending,sent,missed,cancelled,done}`；创建幂等 `UNIQUE(user_id, idem_key)`；memos 只做备忘，不驱动发送 | 旧 schema 只有 memos，reminder_create 无落点；到点发送/幂等/完成状态不清晰 |
+| D35 | 2026-11-24 | 数据完整性硬化：messages 加 `channel_message_id` + 部分唯一索引；daily_events 加 `ts/dedupe_key` + 唯一键；diaries/dreams/daily_summaries 加 `UNIQUE(user_id,date)` + `source_event_ids`；media 改 `UNIQUE(user_id,hash)` + `message_media`；knowledge_notes 加 source；messages 已由 002 实现，其余 003+ 实现，不改 001 | NapCat 重投递、手动重跑、多用户同图、来源可追溯；v1 这些约束/字段缺失，重投递/重跑会重复 |
+
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D35 只记录决策与理由，不重复规则细节。

@@ -30,7 +30,7 @@
 | 23:30–23:55 | 日记、梦、记忆整理 | 内部，不主动发 |
 | 00:00–08:00 | 安静 | 不发言（提醒例外见 HANDOFF §4） |
 
-**主动消息的硬规则以 [`../HANDOFF.md`](../HANDOFF.md) §4 为唯一事实源**：每日上限、间隔、安静时段、提醒例外、outbox 幂等、错过不补发，均不在本节重复。
+**主动消息的硬规则以 [`../HANDOFF.md`](../HANDOFF.md) §4 为唯一事实源**：每日上限、间隔、安静时段、提醒例外、outbox 幂等/状态机、错过不补发，均不在本节重复。
 
 命令（产品语义，不表示已实现）：
 
@@ -46,6 +46,8 @@
 | `/memo ...` | 备忘（P1） |
 
 命令仅 owner 可用；群聊不响应。
+
+M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度和 outbox 均明确显示“未启用”；下次任务信息待调度实现后接入。
 
 ---
 
@@ -90,11 +92,16 @@ send_text(user_id: str, text: str) -> None
 handle(inbound: InboundMessage) -> None   # owner 白名单、存储、检索、LLM、发送
 
 # core/memory.py
-add_message(user_id, role, content, ts, meta=None) -> int
+add_message(user_id, role, content, ts, meta=None, channel="qq", channel_message_id=None) -> int
+# user 消息必须带 channel_message_id；重复投递由 (channel, channel_message_id) 唯一索引兜底
+add_turn(user_id, user_content, assistant_content, ts, channel="qq", channel_message_id=None) -> tuple[int, int]
+# 原子写 user+assistant；重复投递抛 DuplicateMessage
+find_message(channel, channel_message_id) -> Message | None
 recent(user_id, limit) -> list[Message]
 search(user_id, query, limit) -> list[Message]      # FTS + LIKE 兜底
 get_context(user_id, recent_n, search_k) -> Context
-record_event(user_id, type, content, source_type, source_id, importance=0.5)
+record_event(user_id, type, content, occurred_at, source_type, source_id, importance=0.5, dedupe_key=None) -> int
+# occurred_at 必须 UTC aware；date 由 Asia/Shanghai 派生；dedupe_key 默认 source_type:source_id:type，source_id 为空时必须显式传 dedupe_key
 prune(retention_days) -> None
 
 # core/scheduler.py
@@ -104,10 +111,12 @@ run_job(job_id, func, run_date, dry_run=False)  # job_runs 幂等
 
 # core/outbox.py
 enqueue(user_id, kind, payload, due_at, idem_key) -> int
-flush(now=None, dry_run=False) -> int   # 安静时段/上限/幂等
+# idem_key 按 kind 定义；社交/提醒的额度与状态机见 HANDOFF §4
+flush(now=None, dry_run=False) -> int   # 安静时段/额度/间隔/幂等
 
 # core/media.py
-ingest(user_id, message_id, images) -> list[MediaRef]  # 下载/哈希/落库/限额
+ingest(user_id, message_id, images) -> list[MediaRef]
+# 下载/哈希/限额；media UNIQUE(user_id, hash)；写 message_media（多消息关联）
 cleanup_expired(now=None) -> int
 
 # providers/llm.py
@@ -123,7 +132,7 @@ connect(path=None) -> sqlite3.Connection   # WAL/foreign_keys/busy_timeout/synch
 migrate(con) -> int                        # schema_version，幂等
 ```
 
-约定：所有时间参数为 UTC aware datetime；入库为 UTC ISO8601；展示转 `Asia/Shanghai`。所有 job 接收 `dry_run` 与可注入 `now`。
+约定：所有时间参数为 UTC aware datetime；入库为 UTC ISO8601；展示转 `Asia/Shanghai`。所有 job 接收 `dry_run` 与可注入 `now`。入站消息必须先按 `(channel, channel_message_id)` 查重；检索历史发生在写入当前消息之前；`add_turn` 原子写 user+assistant。
 
 ### 3.4 不变量
 
@@ -131,6 +140,7 @@ migrate(con) -> int                        # schema_version，幂等
 - 所有定时任务幂等；`job_runs` 有唯一键。
 - owner 白名单在入口强制执行。
 - 记忆写入结构化，带 source/provenance。
+- 入站消息按 `(channel, channel_message_id)` 幂等；日记/梦/总结按 `(user_id, date)` 唯一；`daily_events` 按 `(user_id, dedupe_key)` 唯一。
 - 不在 handler 里写 SQL、发 HTTP、调 LLM。
 - 配置与密钥分离；日志不打印密钥/正文。
 
@@ -139,28 +149,40 @@ migrate(con) -> int                        # schema_version，幂等
 ## 4. 数据模型
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
-- 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/001_init.sql`）。
-- **精确 DDL、索引与触发器以 `001_init.sql` 为准**；本节只解释表用途，避免文档与代码各存一份列定义。
+- 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
+- 当前基线是 `001_init.sql` + `002_messages_idempotency.sql`（schema v2）：`messages.channel_message_id` 幂等已实现。**其余目标约束/字段在 migration 003+ 实现**；不要假设已全部具备。
+- 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
 
-| 表 | 用途 |
+| 表 | 用途 / 目标约束 |
 |---|---|
 | `users` | QQ 用户/owner；昵称、时区 |
-| `messages` | 对话消息；`ts` UTC ISO；`meta` 可含图片 segment |
-| `media` | 入站图片/附件；`hash UNIQUE`；原图路径 |
+| `messages` | 对话；`ts` UTC；`channel_message_id`；部分唯一索引 `(channel, channel_message_id) WHERE channel_message_id IS NOT NULL`（assistant/system 为 NULL）；**002 已实现** |
+| `media` | 入站图片/附件；`UNIQUE(user_id, hash)`；原图路径；可被多条消息引用 |
+| `message_media` | 消息↔媒体多对多；`message_id, media_id, position`；`PRIMARY KEY(message_id, position)`；`INDEX(media_id)`；删除消息/媒体级联 |
 | `tool_calls` | 工具调用审计 |
-| `memory_items` | 事实/关系/自我记忆；importance + provenance |
-| `knowledge_notes` | owner 分享的知识/笔记 |
-| `memos` | 备忘/提醒 |
+| `memory_items` | 事实/关系/自我记忆；importance + provenance（source_type/source_id） |
+| `knowledge_notes` | 知识/笔记；`source_type/source_id` 指向 message/media/news |
+| `memos` | 备忘文本；目标不驱动提醒发送（提醒用 `reminders`） |
+| `reminders` | 提醒；`due_at`；`status ∈ {pending,sent,missed,cancelled,done}`；`idem_key`；`UNIQUE(user_id, idem_key)` |
 | `news_items` | 新闻；`canonical_url UNIQUE` |
-| `daily_events` | 日事件；可指向 message/news/media/memo |
-| `daily_summaries` | 日总结 |
-| `diaries` / `dreams` | 日记/梦 |
+| `daily_events` | 日事件；`ts` UTC + `date` 本地；`source_type/source_id`；`dedupe_key` + `UNIQUE(user_id, dedupe_key)` |
+| `daily_summaries` | 日总结；`UNIQUE(user_id, date)`；`source_event_ids` JSON |
+| `diaries` / `dreams` | 日记/梦；`UNIQUE(user_id, date)`；`source_event_ids` JSON |
 | `agent_state` | 心情/精力/当前活动等 KV |
 | `agent_projects` / `interests` | 长期项目/兴趣 |
-| `outbox` | 主动消息队列；`UNIQUE(user_id, kind, idem_key)` |
+| `outbox` | 主动消息队列；`UNIQUE(user_id, kind, idem_key)`；status 枚举见 HANDOFF §4 |
 | `job_runs` | 定时任务运行记录；`UNIQUE(job, run_date)` |
-| `daily_metrics` | 留存指标；`UNIQUE(date, user_id)` |
+| `daily_metrics` | 留存指标；`UNIQUE(date, user_id)`；`proactive_sent` 只计社交主动，提醒单独计数 |
+
+- M1 每日指标：`MemoryStore` 在消息写入的同一事务中，从保存的 messages 重算上海当日 user/assistant 数并 upsert，只更新消息字段，保留 commands 和其他指标；重复刷新不累加。只刷新触达日期，不批量回填过去日期；system 行、命令及命令回复不计聊天数。`ConversationService` 支持注入时钟，对话成功后按落库时间归日，LLM 失败不计数。
+- M1 命令指标：仅支持 `/help`、`/帮助`、`/clear`、`/status`，其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。复用 schema v2，不新增 migration；每日其他指标业务仍未启用。
+- `daily_events.source_type` 可取 `message/media/news/memo/reminder`；`source_event_ids` 是 `daily_events.id` 的 JSON 数组，形成 artifact → daily_events → 原始消息/媒体的 provenance 链。
+- `media` 去重按 `(user_id, hash)`：同用户同图复用一行，不同用户不共享；原图过期只删文件，保留 caption/OCR 与 `message_media` 链接；同 hash 再次出现可重新物化文件。
+- v1 的 `media.message_id` 在 migration 005 中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。
+- `memos` 目标只存备忘文本；提醒发送只由 `reminders` 驱动。v1 的 `memos.due_at/status` 在 migration 中标记 deprecated，不再写入/读取。
+- `reminders` 创建 `idem_key` 由规范化 content+due_at 生成（或调用方提供）；状态联动：outbox `sent` → `sent`，`missed` → `missed`，用户取消 → `cancelled`，用户完成 → `done`；重复提醒 sent 后计算下一次 `due_at` 并保持 `pending`。
+- 迁移归属建议：002 messages 幂等（已完成）；003 daily_events/knowledge 来源；004 diaries/dreams/summaries；005 media/message_media；006 reminders。编号可在实现时调整，但不要在 001 上直接改。
 
 检索：
 
@@ -168,12 +190,18 @@ migrate(con) -> int                        # schema_version，幂等
 - **v2**：FTS + embeddings（`sqlite-vec` + BGE-small-zh）+ recency/importance/relevance；混合排序 + 评测。
 - **记忆分层**：核心记忆（常驻画像/偏好）vs 归档记忆（可检索历史）+ 压缩/驱逐。
 - **记忆操作**：add/search（v1）；update/delete/去重/冲突/作用域（M3）。
-- **provenance**：每条记忆关联 message/event/news id，避免无来源编造。
+- **provenance**：memory_items 关联 message/event/news；diaries/dreams/daily_summaries 通过 `source_event_ids` 关联 `daily_events`，再追到 message/media/news，避免无来源编造。
+
+M1 召回验收：
+
+- 样本见 `tests/eval/recall_cases.json`；脚本为 `python -m scripts.eval_recall`，用 `MemoryStore.search` 验证关键词证据召回；先检索，再用期望答案判分，不调用 LLM，不代表自然语言最终回答准确率。
+- `--seed` 使用临时样本库；`--db` 只读正式库并创建 SQLite 一致性快照，迁移只发生在临时副本；检索尊重 `/clear` 边界，不向正式库填充样本。
+- 两种模式分开报告，结果写 `data/eval/results/`（gitignored）；详情见 [`tests/eval/README.md`](../tests/eval/README.md)。
 
 保留与隐私：
 
 - 消息 90 天（可配置）；记忆/日记/梦长期；新闻 14 天；outbox 7 天；`job_runs` 30 天；`daily_metrics` 长期。
-- 原始图片默认 30 天（可配置）；caption/OCR 与相关记忆长期；原图存 `data/media/`，不进仓库。
+- 原始图片默认 30 天（可配置）；过期只删文件，保留 caption/OCR、`media` 元数据与 `message_media` 链接；引用检查后再清理；原图存 `data/media/`，不进仓库。
 - 本地 DB；LLM API 会看到内容；不提交仓库；公开 demo 前脱敏。
 
 ---
@@ -182,22 +210,22 @@ migrate(con) -> int                        # schema_version，幂等
 
 ### 5.1 入站文本
 
-1. `channels` 解析 event → DTO（文本 + 图片 segments）。
+1. `channels` 解析 event → DTO（文本 + 图片 segments；含 `channel_message_id`）。
 2. owner 白名单；非 owner 忽略。
-3. 存储 user message。
-4. 检索记忆（最近 + FTS + 重要性）。
+3. `find_message(channel, channel_message_id)` 查重；已存在则直接丢弃（NapCat/QQ 重投递不触发 LLM、不写事件、不回复）。
+4. 检索历史（最近 + FTS）；当前消息尚未入库，避免自我引用/重复上下文。
 5. 构造 prompt（persona + state + memory + 当前消息）。
 6. 调 LLM（超时/重试/兜底）。
-7. 存储 assistant message；更新 `daily_events` / `daily_metrics`。
+7. `add_turn` 原子写 user（带 `channel_message_id`）+ assistant；写 `daily_events` / `daily_metrics`（按 dedupe key 幂等）。
 8. 发送纯文本（不引用）。
 
 ### 5.2 入站图片（v1）
 
 1. 从 message segments 提取 `image`（url/file/file_id）；文本保留。
-2. 下载到 `data/media/`；计算 hash 去重；限制大小/尺寸/数量（默认 ≤4 张）。
+2. 下载到 `data/media/`；按 `(user_id, hash)` 去重复用 `media` 行；写 `message_media` 关联；限制大小/尺寸/数量（默认 ≤4 张）。
 3. 调 `providers/vision.py` 生成 caption + OCR/要点（JSON）。
 4. 图片摘要并入用户消息上下文；回复像朋友，不机械描述；截图先提取要点。
-5. 写 `media` + `daily_events`；供回顾/日记/记忆检索。
+5. 每个 `message_media` link 写 `daily_event`（`source_type='media'`，`dedupe_key=media:{media_id}:message:{message_id}`）；供回顾/日记/记忆检索。
 6. 失败：下载失败/vision 不支持 → 降级为“收到图片 + 文字说明”，不阻塞聊天。
 
 ### 5.3 早报
@@ -221,22 +249,24 @@ migrate(con) -> int                        # schema_version，幂等
 ### 5.5 夜间反思
 
 1. 23:30 触发（或下次开机补偿）。
-2. 日总结：事件 → summary/highlights/mood。
+2. 日总结：事件 → `daily_summaries`（`UNIQUE(user_id,date)`，`source_event_ids` = 当天 `daily_events.id` 列表）。
 3. 记忆抽取：facts/profile/relationship/self；去重/冲突处理。
 4. 更新 `agent_state` / `agent_projects` / `interests`。
-5. 生成日记（第一人称 200–400 字，基于真实事件）。
-6. 生成梦（可选；超现实但源自当日碎片）。
+5. 生成日记（第一人称 200–400 字；`diaries` `UNIQUE(user_id,date)` + `source_event_ids`）。
+6. 生成梦（可选；`dreams` `UNIQUE(user_id,date)` + `source_event_ids`）。
 7. 写 `daily_metrics`；标记 `job_runs`。
-8. 无真实事件时不调用模型、不写虚构经历。
-9. 日记/梦/笔记保留来源（message/event/media）。
+8. 无真实事件时不调用模型、不写虚构经历；无事件则不留空 artifact。
+9. provenance 链：日记/梦/总结 → `source_event_ids` → `daily_events` → message/media/news；手动重跑默认 `DO NOTHING`，显式 regenerate 才覆盖，dry-run 不写。
 
 ### 5.6 调度与补偿
 
 - `job_runs` 唯一键 `(job, run_date)`；状态 running/success/failed/skipped。
 - 启动时检查昨天的夜间任务；未完成则补做内部整理，不补发过期主动消息。
-- 早报/回顾仅在窗口内发送；窗口外标记 missed。
-- outbox 幂等键；发送前检查 status。
-- 安静时段不发送（提醒例外见 HANDOFF §4）。
+- 早报/回顾仅在窗口内发送；窗口外 outbox 标 `missed`，不重发。
+- outbox 按 HANDOFF §4 契约：kind-specific `idem_key`、7 状态机、社交/提醒分额度；发送前只处理 `pending` 且到期的行。
+- 安静时段：社交类不发送；提醒例外/关闭时顺延见 HANDOFF §4。
+- `missed` 只标在 outbox；`job_runs` 用 running/success/failed/skipped 记录任务本身。
+- 实现 M2-4 时用 migration 002 增加 `attempts`/`last_error`（如需要 `claimed_at`），用于 failed 重试与并发防重。
 
 ### 5.7 工具循环（v1）
 
@@ -245,7 +275,7 @@ migrate(con) -> int                        # schema_version，幂等
 3. 校验参数（Pydantic）；非法参数作为 tool error 回传，不执行。
 4. 执行工具；写 `tool_calls` 审计；结果作为 `role=tool` 回传。
 5. 循环最多 5 轮；超限返回兜底。
-6. 写操作（memo/reminder/note）落库并进入 `daily_events`；v1 不含 shell/文件写。
+6. 写操作落库：`memo_create` 写 `memos`；`reminder_create` 写 `reminders`（`status`/`idem_key`）并由 outbox 触发；note 写 `knowledge_notes` 并带 `source_type/source_id`；工具动作进入 `daily_events`。v1 不含 shell/文件写。
 7. 工具失败/超时：回传错误，让模型解释或降级。
 
 ---

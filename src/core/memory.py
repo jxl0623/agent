@@ -1,0 +1,203 @@
+"""Persistent message storage and literal keyword retrieval."""
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import json
+import sqlite3
+from typing import Any
+
+from src.core.metrics import MetricsStore
+
+
+class DuplicateMessage(RuntimeError):
+    """A message with the same channel_message_id already exists."""
+
+
+@dataclass(frozen=True)
+class Message:
+    id: int
+    user_id: str
+    role: str
+    content: str
+    ts: datetime
+    meta: dict[str, Any]
+    channel_message_id: str | None = None
+
+
+_SELECT = (
+    "SELECT m.id, u.qq, m.role, m.content, m.ts, m.meta, m.channel_message_id "
+    "FROM messages m JOIN users u ON u.id = m.user_id"
+)
+
+
+def _utc_iso(ts: datetime) -> str:
+    if ts.tzinfo is None or ts.utcoffset() is None:
+        raise ValueError("timestamp must include a timezone")
+    return ts.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def _normalize_id(value: str | int | None) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+class MemoryStore:
+    """Operate on a migrated connection owned and closed by the caller."""
+
+    def __init__(self, con: sqlite3.Connection):
+        self.con = con
+
+    def _ensure_user(self, user_id: str, timestamp: str) -> None:
+        self.con.execute(
+            "INSERT INTO users (qq, created_at) VALUES (?, ?) ON CONFLICT(qq) DO NOTHING",
+            (user_id, timestamp),
+        )
+
+    def _insert_message(
+        self, user_id: str, role: str, content: str, timestamp: str,
+        metadata: str, channel: str, channel_message_id: str | None,
+    ) -> int:
+        cursor = self.con.execute(
+            "INSERT INTO messages (user_id, role, content, channel, ts, meta, channel_message_id) "
+            "SELECT id, ?, ?, ?, ?, ?, ? FROM users WHERE qq = ?",
+            (role, content, channel, timestamp, metadata, channel_message_id, user_id),
+        )
+        if role in {"user", "assistant"}:
+            MetricsStore(self.con).refresh_messages(user_id, datetime.fromisoformat(timestamp))
+        return cursor.lastrowid
+
+    def _duplicate(self, channel: str, channel_message_id: str) -> DuplicateMessage:
+        return DuplicateMessage(
+            f"duplicate message: channel={channel} message_id={channel_message_id}"
+        )
+
+    def find_message(self, channel: str, channel_message_id: str | int | None) -> Message | None:
+        channel = str(channel).strip()
+        normalized = _normalize_id(channel_message_id)
+        if not channel or normalized is None:
+            return None
+        row = self.con.execute(
+            _SELECT + " WHERE m.channel = ? AND m.channel_message_id = ?",
+            (channel, normalized),
+        ).fetchone()
+        return self._message(row) if row is not None else None
+
+    def add_message(
+        self, user_id: str, role: str, content: str, ts: datetime,
+        meta: dict[str, Any] | None = None, channel: str = "qq",
+        channel_message_id: str | int | None = None,
+    ) -> int:
+        user_id = str(user_id).strip()
+        channel = str(channel).strip()
+        normalized = _normalize_id(channel_message_id)
+        if not user_id:
+            raise ValueError("user_id must not be empty")
+        if role not in {"user", "assistant", "system"}:
+            raise ValueError("invalid message role")
+        if not channel:
+            raise ValueError("channel must not be empty")
+        if role == "user" and normalized is None:
+            raise ValueError("user message requires channel_message_id")
+        if self.con.in_transaction:
+            raise RuntimeError("add_message requires a connection without an active transaction")
+        timestamp = _utc_iso(ts)
+        metadata = json.dumps(meta if meta is not None else {}, ensure_ascii=False)
+
+        with self.con:
+            self._ensure_user(user_id, timestamp)
+            if normalized is not None and (self.find_message(channel, normalized) is not None
+                    or MetricsStore(self.con).command_seen(channel, normalized)):
+                raise self._duplicate(channel, normalized)
+            try:
+                return self._insert_message(
+                    user_id, role, content, timestamp, metadata, channel, normalized,
+                )
+            except sqlite3.IntegrityError as exc:
+                if normalized is not None and "channel_message_id" in str(exc):
+                    raise self._duplicate(channel, normalized) from exc
+                raise
+
+    def add_turn(
+        self, user_id: str, user_content: str, assistant_content: str, ts: datetime,
+        channel: str = "qq", channel_message_id: str | int | None = None,
+    ) -> tuple[int, int]:
+        """Atomically store a user message and its assistant reply."""
+        user_id = str(user_id).strip()
+        channel = str(channel).strip()
+        normalized = _normalize_id(channel_message_id)
+        if not user_id:
+            raise ValueError("user_id must not be empty")
+        if not channel:
+            raise ValueError("channel must not be empty")
+        if normalized is None:
+            raise ValueError("user message requires channel_message_id")
+        if self.con.in_transaction:
+            raise RuntimeError("add_turn requires a connection without an active transaction")
+        timestamp = _utc_iso(ts)
+
+        with self.con:
+            self._ensure_user(user_id, timestamp)
+            if (self.find_message(channel, normalized) is not None
+                    or MetricsStore(self.con).command_seen(channel, normalized)):
+                raise self._duplicate(channel, normalized)
+            try:
+                user_message_id = self._insert_message(
+                    user_id, "user", user_content, timestamp, "{}", channel, normalized,
+                )
+                assistant_message_id = self._insert_message(
+                    user_id, "assistant", assistant_content, timestamp, "{}", channel, None,
+                )
+            except sqlite3.IntegrityError as exc:
+                if "channel_message_id" in str(exc):
+                    raise self._duplicate(channel, normalized) from exc
+                raise
+        return user_message_id, assistant_message_id
+
+    def recent(self, user_id: str, limit: int, after_id: int = 0) -> list[Message]:
+        self._validate_limit(limit)
+        rows = self.con.execute(
+            _SELECT + " WHERE u.qq = ? AND m.id > ? ORDER BY m.ts DESC, m.id DESC LIMIT ?",
+            (str(user_id), after_id, limit),
+        ).fetchall()
+        return [self._message(row) for row in reversed(rows)]
+
+    def search(self, user_id: str, query: str, limit: int, after_id: int = 0) -> list[Message]:
+        self._validate_limit(limit)
+        if not query or limit == 0:
+            return []
+        if len(query) < 3:
+            escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            rows = self.con.execute(
+                "SELECT m.id, u.qq, m.role, m.content, m.ts, m.meta, m.channel_message_id "
+                "FROM messages m JOIN users u ON u.id = m.user_id "
+                "WHERE u.qq = ? AND m.id > ? AND m.content LIKE ? ESCAPE '\\' "
+                "ORDER BY m.ts DESC, m.id DESC LIMIT ?",
+                (str(user_id), after_id, f"%{escaped}%", limit),
+            ).fetchall()
+        else:
+            phrase = '"' + query.replace('"', '""') + '"'
+            rows = self.con.execute(
+                "SELECT m.id, u.qq, m.role, m.content, m.ts, m.meta, m.channel_message_id "
+                "FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid "
+                "JOIN users u ON u.id = m.user_id "
+                "WHERE u.qq = ? AND m.id > ? AND messages_fts MATCH ? "
+                "ORDER BY bm25(messages_fts), m.ts DESC, m.id DESC LIMIT ?",
+                (str(user_id), after_id, phrase, limit),
+            ).fetchall()
+        return [self._message(row) for row in rows]
+
+    @staticmethod
+    def _validate_limit(limit: int) -> None:
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+            raise ValueError("limit must be a nonnegative integer")
+
+    @staticmethod
+    def _message(row: sqlite3.Row) -> Message:
+        return Message(
+            id=row[0], user_id=row[1], role=row[2], content=row[3],
+            ts=datetime.fromisoformat(row[4].replace("Z", "+00:00")),
+            meta=json.loads(row[5] or "{}"),
+            channel_message_id=row[6],
+        )
