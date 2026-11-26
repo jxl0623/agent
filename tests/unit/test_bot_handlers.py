@@ -15,6 +15,8 @@ _message_ids = count(1)
 
 @pytest.fixture
 def bot_module(monkeypatch, tmp_path):
+    from ncatbot.app import BotClient
+
     class Registrar:
         def on_private_message(self):
             return lambda fn: fn
@@ -29,7 +31,7 @@ def bot_module(monkeypatch, tmp_path):
         "ncatbot.event": types.ModuleType("ncatbot.event"),
         "ncatbot.event.qq": types.ModuleType("ncatbot.event.qq"),
     }
-    modules["ncatbot.app"].BotClient = lambda: object()
+    modules["ncatbot.app"].BotClient = lambda: BotClient(adapters=[], hot_reload=False)
     modules["ncatbot.core"].registrar = Registrar()
     modules["ncatbot.event.qq"].GroupMessageEvent = object
     modules["ncatbot.event.qq"].PrivateMessageEvent = object
@@ -51,6 +53,7 @@ def bot_module(monkeypatch, tmp_path):
     con.close()
     module.conversation_service = ConversationService(path, module.llm_client, 4)
     module.status_service = StatusService(path)
+    module.scheduler_service = module.SchedulerService(path)
     yield module
     sys.modules.pop("bot_main", None)
 
@@ -301,3 +304,17 @@ def test_rejected_commands_do_not_write_metrics(bot_module, monkeypatch, kind):
         assert con.execute("SELECT count(*) FROM agent_state").fetchone()[0] == 0
     finally:
         con.close()
+
+
+def test_bot_startup_and_close_manage_actual_scheduler(bot_module):
+    async def run():
+        assert not bot_module.scheduler_service.scheduler.running
+        await bot_module.bot._execute_lifecycle_callbacks(bot_module.bot._startup_callbacks, 'startup')
+        try:
+            assert bot_module.scheduler_service.scheduler.running
+            assert bot_module.scheduler_service.scheduler.get_jobs() == []
+        finally:
+            await bot_module.bot._execute_lifecycle_callbacks(bot_module.bot._close_callbacks, 'close')
+        assert not bot_module.scheduler_service.scheduler.running
+
+    asyncio.run(run())

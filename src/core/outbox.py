@@ -1,0 +1,205 @@
+from collections.abc import Awaitable, Callable
+from contextlib import closing
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+import json
+from pathlib import Path
+import sqlite3
+
+from src.core.metrics import SHANGHAI, day_window, utc_text
+from src.storage.db import connect
+
+
+SOCIAL_KINDS = frozenset({'morning_news', 'bedtime_review', 'share', 'proactive_chat'})
+DAILY_WINDOWS = {'morning_news': (8, 9, 30), 'bedtime_review': (22, 23, 30)}
+MAX_ATTEMPTS = 3
+
+
+@dataclass(frozen=True)
+class OutboxPolicy:
+    social_daily_cap: int = 3
+    reminder_daily_cap: int = 20
+    reminder_allow_quiet_hours: bool = True
+    reminder_grace_minutes: int = 30
+
+    def __post_init__(self):
+        if not 0 <= self.social_daily_cap <= 4:
+            raise ValueError('social_daily_cap must be between 0 and 4')
+        if self.reminder_daily_cap < 0 or self.reminder_grace_minutes <= 0:
+            raise ValueError('reminder cap must be nonnegative and grace must be positive')
+
+
+def reminder_key(reminder_id: str, due_at: datetime) -> str:
+    if not str(reminder_id).strip():
+        raise ValueError('reminder_id must not be empty')
+    return json.dumps([str(reminder_id), utc_text(due_at)], separators=(',', ':'))
+
+
+class OutboxService:
+    def __init__(
+        self, db_path: Path | str,
+        send_text: Callable[[str, str], Awaitable[None]],
+        *, policy: OutboxPolicy | None = None,
+        clock: Callable[[], datetime] | None = None,
+    ):
+        self.db_path = Path(db_path)
+        self.send_text = send_text
+        self.policy = policy if policy is not None else OutboxPolicy()
+        self.clock = clock if clock is not None else lambda: datetime.now(timezone.utc)
+
+    def _effective_due(self, kind: str, due: datetime) -> datetime:
+        local = due.astimezone(SHANGHAI)
+        if kind == 'reminder' and not self.policy.reminder_allow_quiet_hours and local.hour < 8:
+            return local.replace(hour=8, minute=0, second=0, microsecond=0)
+        return due
+
+    def enqueue(self, user_id: str, kind: str, payload: dict, due_at: datetime, idem_key: str) -> int:
+        utc_text(due_at)
+        user_id = str(user_id).strip()
+        if not user_id or kind not in SOCIAL_KINDS | {'reminder'}:
+            raise ValueError('user_id and supported kind are required')
+        if not isinstance(idem_key, str) or not idem_key.strip():
+            raise ValueError('idem_key must not be empty')
+        if not isinstance(payload, dict) or not isinstance(payload.get('text'), str) or not payload['text'].strip():
+            raise ValueError('payload.text must be a nonempty string')
+        if kind in DAILY_WINDOWS and idem_key != due_at.astimezone(SHANGHAI).date().isoformat():
+            raise ValueError('daily idem_key must be the Shanghai run_date')
+        if kind == 'reminder':
+            if payload.get('reminder_id') is None or idem_key != reminder_key(payload['reminder_id'], due_at):
+                raise ValueError('reminder idem_key must contain reminder_id and original due_at')
+        serialized = json.dumps(payload, ensure_ascii=False)
+        due = utc_text(self._effective_due(kind, due_at))
+        with closing(connect(self.db_path)) as con, con:
+            con.execute('BEGIN IMMEDIATE')
+            con.execute(
+                'INSERT INTO users(qq,created_at) VALUES (?,?) ON CONFLICT(qq) DO NOTHING',
+                (user_id, utc_text(self.clock())),
+            )
+            uid = con.execute('SELECT id FROM users WHERE qq=?', (user_id,)).fetchone()[0]
+            con.execute(
+                'INSERT INTO outbox(user_id,kind,payload,due_at,status,idem_key) '
+                "VALUES (?,?,?,?,'pending',?) ON CONFLICT(user_id,kind,idem_key) DO NOTHING",
+                (uid, kind, serialized, due, idem_key),
+            )
+            return con.execute(
+                'SELECT id FROM outbox WHERE user_id=? AND kind=? AND idem_key=?',
+                (uid, kind, idem_key),
+            ).fetchone()[0]
+
+    def _decision(self, con: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> str:
+        due = datetime.fromisoformat(row['due_at'])
+        local_due, local_now = due.astimezone(SHANGHAI), now.astimezone(SHANGHAI)
+        kind = row['kind']
+        if kind in SOCIAL_KINDS and local_due.hour < 8:
+            return 'skipped'
+        if kind in DAILY_WINDOWS:
+            start_hour, end_hour, end_minute = DAILY_WINDOWS[kind]
+            start = local_due.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+            end = local_due.replace(hour=end_hour, minute=end_minute, second=0, microsecond=0)
+            if local_now > end:
+                return 'missed'
+            if local_now < start:
+                return 'pending'
+        if kind == 'reminder' and now > due + timedelta(minutes=self.policy.reminder_grace_minutes):
+            return 'missed'
+        if kind in SOCIAL_KINDS and local_now.hour < 8:
+            return 'skipped'
+        _, lower, upper = day_window(now)
+        sent = con.execute(
+            "SELECT kind,sent_at FROM outbox WHERE user_id=? AND status='sent'",
+            (row['user_id'],),
+        ).fetchall()
+        kinds = {'reminder'} if kind == 'reminder' else SOCIAL_KINDS
+        relevant = [item for item in sent if item['kind'] in kinds]
+        today = sum(lower <= utc_text(datetime.fromisoformat(item['sent_at'])) < upper for item in relevant)
+        cap = self.policy.reminder_daily_cap if kind == 'reminder' else self.policy.social_daily_cap
+        if today >= cap:
+            return 'skipped'
+        if kind in SOCIAL_KINDS and relevant:
+            last = max(datetime.fromisoformat(item['sent_at']) for item in relevant)
+            if now - last < timedelta(minutes=90):
+                return 'skipped'
+        return 'sending'
+
+    def _claim(self, item_id: int, now: datetime) -> sqlite3.Row | None:
+        with closing(connect(self.db_path)) as con, con:
+            con.execute('BEGIN IMMEDIATE')
+            row = con.execute(
+                'SELECT o.*,u.qq FROM outbox o JOIN users u ON u.id=o.user_id WHERE o.id=?',
+                (item_id,),
+            ).fetchone()
+            if row['status'] not in {'pending', 'failed'} or row['attempts'] >= MAX_ATTEMPTS:
+                return None
+            due = datetime.fromisoformat(row['due_at'])
+            effective = self._effective_due(row['kind'], due)
+            if effective != due:
+                con.execute('UPDATE outbox SET due_at=? WHERE id=?', (utc_text(effective), item_id))
+                row = con.execute(
+                    'SELECT o.*,u.qq FROM outbox o JOIN users u ON u.id=o.user_id WHERE o.id=?',
+                    (item_id,),
+                ).fetchone()
+            if effective > now:
+                return None
+            if (row['kind'] == 'reminder' and not self.policy.reminder_allow_quiet_hours
+                    and now.astimezone(SHANGHAI).hour < 8
+                    and now <= effective + timedelta(minutes=self.policy.reminder_grace_minutes)):
+                next_due = now.astimezone(SHANGHAI).replace(hour=8, minute=0, second=0, microsecond=0)
+                con.execute('UPDATE outbox SET due_at=? WHERE id=?', (utc_text(next_due), item_id))
+                return None
+            # Serialize per user across processes without holding a transaction during HTTP.
+            if con.execute("SELECT 1 FROM outbox WHERE user_id=? AND status='sending'", (row['user_id'],)).fetchone():
+                return None
+            status = self._decision(con, row, now)
+            con.execute(
+                'UPDATE outbox SET status=?,attempts=attempts+? WHERE id=?',
+                (status, int(status == 'sending'), item_id),
+            )
+            return row if status == 'sending' else None
+
+    def _sent(self, row: sqlite3.Row, now: datetime) -> None:
+        with closing(connect(self.db_path)) as con, con:
+            con.execute('BEGIN IMMEDIATE')
+            updated = con.execute(
+                "UPDATE outbox SET status='sent',sent_at=?,last_error=NULL WHERE id=? AND status='sending'",
+                (utc_text(now), row['id']),
+            )
+            if updated.rowcount != 1:
+                raise RuntimeError('outbox claim changed before delivery acknowledgement')
+            if row['kind'] in SOCIAL_KINDS:
+                day, _, _ = day_window(now)
+                con.execute(
+                    'INSERT INTO daily_metrics(date,user_id,proactive_sent) VALUES (?,?,1) '
+                    'ON CONFLICT(date,user_id) DO UPDATE SET proactive_sent=proactive_sent+1',
+                    (day, row['user_id']),
+                )
+
+    async def flush(self, now: datetime | None = None, dry_run: bool = False) -> int:
+        current = now if now is not None else self.clock()
+        utc_text(current)
+        if dry_run:
+            return 0
+        with closing(connect(self.db_path)) as con:
+            ids = [row[0] for row in con.execute(
+                "SELECT id FROM outbox WHERE status IN ('pending','failed') AND attempts<? ORDER BY due_at,id",
+                (MAX_ATTEMPTS,),
+            )]
+        sent = 0
+        for item_id in ids:
+            current = now if now is not None else self.clock()
+            utc_text(current)
+            row = self._claim(item_id, current)
+            if row is None:
+                continue
+            try:
+                await self.send_text(row['qq'], json.loads(row['payload'])['text'])
+            except Exception as exc:
+                with closing(connect(self.db_path)) as con, con:
+                    con.execute(
+                        "UPDATE outbox SET status='failed',last_error=? WHERE id=? AND status='sending'",
+                        (type(exc).__name__, item_id),
+                    )
+                raise
+            # Cancelled or interrupted sends remain claimed: the remote result is unknown.
+            self._sent(row, now if now is not None else self.clock())
+            sent += 1
+        return sent

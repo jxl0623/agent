@@ -107,12 +107,16 @@ prune(retention_days) -> None
 # core/scheduler.py
 start(bot) -> None                    # 必须在 bot.on_startup() 内调用
 add_job(job_id, trigger, func, **kwargs)
-run_job(job_id, func, run_date, dry_run=False)  # job_runs 幂等
+run_job(job_id, func, run_date, dry_run=False, *, now=None, window=None)  # job_runs 幂等
+# SchedulerService 注入 db_path/clock；DailyWindow(start, end) 以上海时区定义闭区间。
+# window.trigger(jitter=None) 生成窗口内 CronTrigger；add_job(..., window=window) 执行前复查。
 
 # core/outbox.py
 enqueue(user_id, kind, payload, due_at, idem_key) -> int
 # idem_key 按 kind 定义；社交/提醒的额度与状态机见 HANDOFF §4
 flush(now=None, dry_run=False) -> int   # 安静时段/额度/间隔/幂等
+# OutboxService 注入异步 send_text(qq, text)、policy、clock；payload 必含 text，提醒另含 reminder_id。
+# reminder_key(reminder_id, original_due_at) 规范化为 UTC；顺延不改变 key；dry-run 不写库/不发送。
 
 # core/media.py
 ingest(user_id, message_id, images) -> list[MediaRef]
@@ -150,7 +154,7 @@ migrate(con) -> int                        # schema_version，幂等
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
 - 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
-- 当前基线是 `001_init.sql` + `002_messages_idempotency.sql`（schema v2）：`messages.channel_message_id` 幂等已实现。**其余目标约束/字段在 migration 003+ 实现**；不要假设已全部具备。
+- 代码基线为 migrations 001–003（schema v3，正式库仍为 v2）：消息幂等与 outbox `attempts/last_error` 已实现。**其余目标约束/字段在 migration 004+ 实现**；不要假设已全部具备。
 - 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
 
@@ -179,10 +183,10 @@ migrate(con) -> int                        # schema_version，幂等
 - M1 命令指标：仅支持 `/help`、`/帮助`、`/clear`、`/status`，其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。复用 schema v2，不新增 migration；每日其他指标业务仍未启用。
 - `daily_events.source_type` 可取 `message/media/news/memo/reminder`；`source_event_ids` 是 `daily_events.id` 的 JSON 数组，形成 artifact → daily_events → 原始消息/媒体的 provenance 链。
 - `media` 去重按 `(user_id, hash)`：同用户同图复用一行，不同用户不共享；原图过期只删文件，保留 caption/OCR 与 `message_media` 链接；同 hash 再次出现可重新物化文件。
-- v1 的 `media.message_id` 在 migration 005 中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。
+- v1 的 `media.message_id` 在 migration 006 中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。
 - `memos` 目标只存备忘文本；提醒发送只由 `reminders` 驱动。v1 的 `memos.due_at/status` 在 migration 中标记 deprecated，不再写入/读取。
 - `reminders` 创建 `idem_key` 由规范化 content+due_at 生成（或调用方提供）；状态联动：outbox `sent` → `sent`，`missed` → `missed`，用户取消 → `cancelled`，用户完成 → `done`；重复提醒 sent 后计算下一次 `due_at` 并保持 `pending`。
-- 迁移归属建议：002 messages 幂等（已完成）；003 daily_events/knowledge 来源；004 diaries/dreams/summaries；005 media/message_media；006 reminders。编号可在实现时调整，但不要在 001 上直接改。
+- 迁移归属建议：002 messages 幂等、003 outbox 发送字段（均已完成）；004 daily_events/knowledge 来源；005 diaries/dreams/summaries；006 media/message_media；007 reminders。编号可在实现时调整，但不要在 001 上直接改。
 
 检索：
 
@@ -216,7 +220,7 @@ M1 召回验收：
 4. 检索历史（最近 + FTS）；当前消息尚未入库，避免自我引用/重复上下文。
 5. 构造 prompt（persona + state + memory + 当前消息）。
 6. 调 LLM（超时/重试/兜底）。
-7. `add_turn` 原子写 user（带 `channel_message_id`）+ assistant；写 `daily_events` / `daily_metrics`（按 dedupe key 幂等）。
+7. 当前 M1：`add_turn` 原子写 user（带 `channel_message_id`）+ assistant，并在同一事务刷新上海当日 `daily_metrics` 消息数；`daily_events` 写入尚未实现。目标事件写入按 `dedupe_key` 幂等，不属于当前 M1 对话事务。
 8. 发送纯文本（不引用）。
 
 ### 5.2 入站图片（v1）
@@ -260,13 +264,18 @@ M1 召回验收：
 
 ### 5.6 调度与补偿
 
+- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。当前未注册业务 job，`/status` 的业务调度/outbox 仍显示未启用。
+- APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
+- `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
+- 单 owner 任务串行；SQLite 在线程中运行，`BEGIN IMMEDIATE` 原子认领 `(job,run_date)`，存在 running 时不并发；success/skipped 不重跑、failed 可重试。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。硬退出后的 running 恢复仍由可靠性阶段负责。
+
 - `job_runs` 唯一键 `(job, run_date)`；状态 running/success/failed/skipped。
 - 启动时检查昨天的夜间任务；未完成则补做内部整理，不补发过期主动消息。
 - 早报/回顾仅在窗口内发送；窗口外 outbox 标 `missed`，不重发。
-- outbox 按 HANDOFF §4 契约：kind-specific `idem_key`、7 状态机、社交/提醒分额度；发送前只处理 `pending` 且到期的行。
+- outbox 按 HANDOFF §4 契约：kind-specific `idem_key`、7 状态机、社交/提醒分额度；发送前只认领到期的 `pending` 或未耗尽尝试次数的 `failed` 行；所有策略在认领事务内复查。
 - 安静时段：社交类不发送；提醒例外/关闭时顺延见 HANDOFF §4。
 - `missed` 只标在 outbox；`job_runs` 用 running/success/failed/skipped 记录任务本身。
-- 实现 M2-4 时用 migration 002 增加 `attempts`/`last_error`（如需要 `claimed_at`），用于 failed 重试与并发防重。
+- M2-4 已用 migration 003 增加 `attempts/last_error` 并约束状态枚举；最多 3 次发送尝试（含首次），异常仅存类型并原样抛出。`BEGIN IMMEDIATE` 原子认领、同用户 `sending` 互斥，网络发送不持有事务；发送成功与社交指标更新同一事务提交。取消/进程中断保留 `sending`，本阶段不自动回收；远端成功与本地确认之间存在不可消除的崩溃窗口，恢复由后续可靠性任务处理。
 
 ### 5.7 工具循环（v1）
 

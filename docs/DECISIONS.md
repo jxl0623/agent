@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D35` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D36` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -41,5 +41,6 @@
 | D33 | 2026-11-24 | outbox 状态机：pending/sending/sent/failed/missed/skipped/cancelled；missed=窗口过期，skipped=策略阻止；job_runs 独立用 running/success/failed/skipped；额度按 sent 计数 | 旧文档未定义 status 枚举和 missed 归属，测试无法断言 |
 | D34 | 2026-11-24 | 提醒用独立 `reminders` 表，不复用 `memos`；`status ∈ {pending,sent,missed,cancelled,done}`；创建幂等 `UNIQUE(user_id, idem_key)`；memos 只做备忘，不驱动发送 | 旧 schema 只有 memos，reminder_create 无落点；到点发送/幂等/完成状态不清晰 |
 | D35 | 2026-11-24 | 数据完整性硬化：messages 加 `channel_message_id` + 部分唯一索引；daily_events 加 `ts/dedupe_key` + 唯一键；diaries/dreams/daily_summaries 加 `UNIQUE(user_id,date)` + `source_event_ids`；media 改 `UNIQUE(user_id,hash)` + `message_media`；knowledge_notes 加 source；messages 已由 002 实现，其余 003+ 实现，不改 001 | NapCat 重投递、手动重跑、多用户同图、来源可追溯；v1 这些约束/字段缺失，重投递/重跑会重复 |
+| D36 | 2026-11-25 | `daily_metrics` 消息数按成功落库的 user/assistant 消息重算；命令按 `(channel, channel_message_id)` 收据幂等记录 | 失败对话不计消息；重试/重投递不重复计数；`/clear` 边界、命令收据和计数保持同事务 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D35 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D36 只记录决策与理由，不重复规则细节。

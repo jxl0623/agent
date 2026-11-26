@@ -15,7 +15,9 @@ from typing import Optional
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
+
+from src.core.outbox import OutboxPolicy
 
 # 加载 .env 文件（默认不覆盖已存在的环境变量）
 load_dotenv()
@@ -52,6 +54,15 @@ class Config:
         )
         self.conversation = ConversationConfig(
             max_history_turns=int(os.getenv('MAX_HISTORY_TURNS', '10'))
+        )
+
+        self.outbox = OutboxPolicy(
+            social_daily_cap=int(os.getenv('PROACTIVE_DAILY_CAP', '3')),
+            reminder_daily_cap=int(os.getenv('REMINDER_DAILY_CAP', '20')),
+            reminder_allow_quiet_hours=TypeAdapter(bool).validate_python(
+                os.getenv('REMINDER_ALLOW_QUIET_HOURS', 'true')
+            ),
+            reminder_grace_minutes=int(os.getenv('REMINDER_GRACE_MINUTES', '30')),
         )
 
         # 唯一 owner：非 owner 私聊不触发 LLM

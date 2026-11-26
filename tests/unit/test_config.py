@@ -25,3 +25,35 @@ def test_validate_reports_missing_names(monkeypatch):
     message = str(exc.value)
     assert "OPENAI_API_KEY" in message
     assert "OWNER_QQ" in message
+
+OUTBOX_ENV = ('PROACTIVE_DAILY_CAP', 'REMINDER_DAILY_CAP', 'REMINDER_ALLOW_QUIET_HOURS', 'REMINDER_GRACE_MINUTES')
+
+
+def test_outbox_policy_defaults(monkeypatch):
+    for name in OUTBOX_ENV:
+        monkeypatch.delenv(name, raising=False)
+    policy = Config().outbox
+    assert policy.social_daily_cap == 3
+    assert policy.reminder_daily_cap == 20
+    assert policy.reminder_allow_quiet_hours is True
+    assert policy.reminder_grace_minutes == 30
+
+
+def test_outbox_policy_env(monkeypatch):
+    for name, value in zip(OUTBOX_ENV, ['4', '7', 'false', '45']):
+        monkeypatch.setenv(name, value)
+    policy = Config().outbox
+    assert policy.social_daily_cap == 4
+    assert policy.reminder_daily_cap == 7
+    assert policy.reminder_allow_quiet_hours is False
+    assert policy.reminder_grace_minutes == 45
+
+
+@pytest.mark.parametrize('name,value', [
+    ('PROACTIVE_DAILY_CAP', '5'), ('REMINDER_DAILY_CAP', '-1'),
+    ('REMINDER_ALLOW_QUIET_HOURS', 'maybe'), ('REMINDER_GRACE_MINUTES', '0'),
+])
+def test_outbox_invalid_env_fails_fast(monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError):
+        Config()

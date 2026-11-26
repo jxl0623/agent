@@ -18,6 +18,7 @@ from src.llm.client import LLMError, llm_client
 from src.core.conversation import ConversationService, MAX_INPUT_CHARS
 from src.core.memory import DuplicateMessage
 from src.core.status import StatusService
+from src.core.scheduler import SchedulerService
 from src.storage.db import DEFAULT_DB, connect, migrate
 from src.utils.logger import logger
 from src.utils.napcat_sync import sync_bot_uin
@@ -29,9 +30,17 @@ if not sync_bot_uin():
 bot = BotClient()
 conversation_service = None
 status_service = None
+scheduler_service = None
 conversation_lock = asyncio.Lock()
 
 HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态"
+
+
+@bot.on_startup()
+async def on_startup():
+    if scheduler_service is None:
+        raise RuntimeError("scheduler is not initialized")
+    scheduler_service.start(bot)
 
 
 @registrar.on_private_message()
@@ -111,6 +120,7 @@ if __name__ == "__main__":
         con.close()
     conversation_service = ConversationService(DEFAULT_DB, llm_client, config.conversation.max_history_turns)
     status_service = StatusService(DEFAULT_DB)
+    scheduler_service = SchedulerService(DEFAULT_DB)
     print("=" * 60)
     print("🤖 赛博助手启动中...")
     print("=" * 60)

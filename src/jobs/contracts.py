@@ -1,4 +1,4 @@
-"""Contract for scheduled jobs; scheduling is not implemented yet."""
+"""Contract for async scheduled jobs with an explicit business clock."""
 
 from datetime import datetime
 from typing import Protocol

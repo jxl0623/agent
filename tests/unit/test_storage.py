@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from src.storage.db import MIGRATIONS, connect, migrate
+from src.storage.db import LATEST_VERSION, MIGRATIONS, connect, migrate
 
 
 TABLES = {
@@ -17,11 +17,11 @@ TABLES = {
 def test_migration_is_repeatable_and_persistent(tmp_path):
     path = tmp_path / "agent.db"
     with connect(path) as con:
-        assert migrate(con) == 2
-        assert migrate(con) == 2
+        assert migrate(con) == LATEST_VERSION
+        assert migrate(con) == LATEST_VERSION
         names = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert TABLES <= names
-        assert [row[0] for row in con.execute("SELECT version FROM schema_version ORDER BY version")] == [1, 2]
+        assert [row[0] for row in con.execute("SELECT version FROM schema_version ORDER BY version")] == [1, 2, 3]
         columns = {row[1] for row in con.execute("PRAGMA table_info(messages)")}
         assert "channel_message_id" in columns
         assert con.execute(
@@ -34,7 +34,7 @@ def test_migration_is_repeatable_and_persistent(tmp_path):
     con.close()
     with connect(path) as reopened:
         assert reopened.execute("SELECT qq FROM users").fetchone()[0] == "123"
-        assert migrate(reopened) == 2
+        assert migrate(reopened) == LATEST_VERSION
     reopened.close()
 
 
@@ -75,7 +75,7 @@ def test_existing_unversioned_database_is_backed_up(tmp_path):
         con.execute("CREATE TABLE existing (value TEXT)")
         con.execute("INSERT INTO existing VALUES ('preserve')")
         con.commit()
-        assert migrate(con) == 2
+        assert migrate(con) == LATEST_VERSION
     backups = list(tmp_path.glob("test.db.*.bak"))
     assert len(backups) == 1
     with sqlite3.connect(backups[0]) as backup:
@@ -90,7 +90,7 @@ def test_migration_rejects_uncommitted_work_and_unknown_version(tmp_path):
         with pytest.raises(RuntimeError, match="transaction"):
             migrate(con)
         con.rollback()
-        con.execute("INSERT INTO schema_version(version, applied_at) VALUES (3, 't')")
+        con.execute("INSERT INTO schema_version(version, applied_at) VALUES (4, 't')")
         con.commit()
         with pytest.raises(RuntimeError, match="version"):
             migrate(con)
@@ -126,11 +126,11 @@ def test_v1_database_is_backed_up_and_migrated(tmp_path):
 
     reopened = connect(path)
     try:
-        assert migrate(reopened) == 2
+        assert migrate(reopened) == LATEST_VERSION
         columns = {row[1] for row in reopened.execute("PRAGMA table_info(messages)")}
         assert "channel_message_id" in columns
         assert reopened.execute("SELECT channel_message_id FROM messages WHERE content='old'").fetchone()[0] is None
-        assert [row[0] for row in reopened.execute("SELECT version FROM schema_version ORDER BY version")] == [1, 2]
+        assert [row[0] for row in reopened.execute("SELECT version FROM schema_version ORDER BY version")] == [1, 2, 3]
     finally:
         reopened.close()
 
@@ -171,5 +171,79 @@ def test_channel_message_id_is_unique_per_channel(tmp_path):
                 "VALUES (1, 'user', 'e', 't', 'qq', 'm1')"
             )
         con.commit()
+    finally:
+        con.close()
+
+@pytest.mark.parametrize('version', [1, 2])
+def test_outbox_upgrade_preserves_rows_and_backs_up_original_schema(tmp_path, version):
+    path = tmp_path / 'upgrade.db'
+    con = connect(path)
+    try:
+        for number in range(1, version + 1):
+            con.executescript(MIGRATIONS[number].read_text(encoding='utf-8'))
+            con.execute('INSERT INTO schema_version VALUES (?,?)', (number, 't'))
+            con.commit()
+        con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
+        con.execute(
+            'INSERT INTO outbox(user_id,kind,payload,due_at,status,idem_key) '
+            "VALUES (1,'reminder','{\"text\":\"keep\"}','2026-11-25T01:00:00Z','pending','original')"
+        )
+        con.commit()
+        before = dict(con.execute('SELECT * FROM outbox').fetchone())
+        assert migrate(con) == 3
+        after = dict(con.execute('SELECT * FROM outbox').fetchone())
+        assert after.pop('attempts') == 0
+        assert after.pop('last_error') is None
+        assert after == before
+        assert migrate(con) == 3
+    finally:
+        con.close()
+    backups = list(tmp_path.glob('upgrade.db.*.bak'))
+    assert len(backups) == 1
+    with sqlite3.connect(backups[0]) as backup:
+        assert backup.execute('SELECT max(version) FROM schema_version').fetchone()[0] == version
+        assert 'attempts' not in {row[1] for row in backup.execute('PRAGMA table_info(outbox)')}
+        assert backup.execute('SELECT idem_key FROM outbox').fetchone()[0] == 'original'
+
+
+def test_outbox_status_and_attempt_constraints(tmp_path):
+    with connect(tmp_path / 'constraints.db') as con:
+        migrate(con)
+        con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
+        for status in ['pending', 'sending', 'sent', 'failed', 'missed', 'skipped', 'cancelled']:
+            con.execute(
+                'INSERT INTO outbox(user_id,kind,payload,due_at,status,idem_key) VALUES (1,?,?,?,?,?)',
+                ('share', '{}', 't', status, status),
+            )
+        with pytest.raises(sqlite3.IntegrityError, match='status'):
+            con.execute(
+                'INSERT INTO outbox(user_id,kind,payload,due_at,status,idem_key) '
+                "VALUES (1,'share','{}','t','unknown','bad')"
+            )
+        with pytest.raises(sqlite3.IntegrityError, match='status'):
+            con.execute("UPDATE outbox SET status='unknown' WHERE id=1")
+        for attempts in [-1, 4]:
+            with pytest.raises(sqlite3.IntegrityError):
+                con.execute('UPDATE outbox SET attempts=? WHERE id=1', (attempts,))
+        assert con.execute('SELECT count(*) FROM outbox').fetchone()[0] == 7
+
+
+def test_outbox_migration_failure_rolls_back_alter_and_preserves_backup(tmp_path):
+    path = tmp_path / 'rollback.db'
+    con = connect(path)
+    try:
+        for number in [1, 2]:
+            con.executescript(MIGRATIONS[number].read_text(encoding='utf-8'))
+            con.execute('INSERT INTO schema_version VALUES (?,?)', (number, 't'))
+            con.commit()
+        con.executescript(
+            'CREATE TRIGGER outbox_status_insert BEFORE INSERT ON outbox BEGIN SELECT 1; END;'
+        )
+        with pytest.raises(sqlite3.OperationalError, match='already exists'):
+            migrate(con)
+        assert not con.in_transaction
+        assert con.execute('SELECT max(version) FROM schema_version').fetchone()[0] == 2
+        assert 'attempts' not in {row[1] for row in con.execute('PRAGMA table_info(outbox)')}
+        assert len(list(tmp_path.glob('rollback.db.*.bak'))) == 1
     finally:
         con.close()

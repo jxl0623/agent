@@ -6,9 +6,9 @@
 | 项 | 值 |
 |---|---|
 | 版本 | v2.0 |
-| 更新 | 2026-11-25 |
-| 当前里程碑 | **M1 收尾** |
-| 当前第一优先 | **M1 收尾完成；不自动开始 M2** |
+| 更新 | 2026-11-26 |
+| 当前里程碑 | **M2 进行中（M1 已完成）** |
+| 当前第一优先 | **M2-5 已完成；下一项 M2-6，逐项执行** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -25,7 +25,7 @@
 
 ## 0. 当前里程碑目标
 
-**只做 M1 收尾，不开 M2。** M1-12 入站消息幂等已完成；M1-6/7 的 10 问关键词证据召回验收已完成（受控样本库 10/10，正式库只读快照 1/10；正式库缺完整样本且受 `/clear` 边界约束，两者分别报告，不代表 LLM 最终回答准确率）。M1-8 owner-only `/status` 已通过 owner 真机验证；M1-9 `daily_metrics` 消息/命令计数已完成离线验收（真机待验证），M1-10 清理死代码与文档指针已完成；M1-11 已获 owner 批准并完成提交；M2 仍未开始。
+**M1 已完成；owner 已明确授权进入 M2，一次只做一个任务。** M1-12 入站消息幂等已完成；M1-6/7 的 10 问关键词证据召回验收已完成（受控样本库 10/10，正式库只读快照 1/10；正式库缺完整样本且受 `/clear` 边界约束，两者分别报告，不代表 LLM 最终回答准确率）。M1-8 owner-only `/status` 已通过真机验证；M1-9 `daily_metrics` 离线验收通过，真机已观察到命令计数为 1，成功对话后的消息计数待验证（2026-11-25 普通消息遇到上游 503 并触发兜底）；M1-10 清理死代码与文档指针已完成；M1-11 已获 owner 批准并提交为 `2101d0c`（未推送）。M2-1 新闻源适配器、M2-2 新闻规范化与去重、M2-3 新闻排序与中文摘要、M2-4 outbox、M2-5 调度器已完成；下一项为 M2-6，其他任务未开始。
 
 ---
 
@@ -35,7 +35,7 @@
 
 M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 spike 已通过；方案定稿见 [`docs/DESIGN.md`](docs/DESIGN.md)。报告在 [`docs/spikes/`](docs/spikes/)。不再展开任务，也不在本文档重复 spike 结论。
 
-### M1 — 记忆 v1 + 对话（当前）
+### M1 — 记忆 v1 + 对话（已完成）
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -48,11 +48,11 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M1-6 | 建立 10 问评测集：问题、期望答案、来源、类别；真实对话优先，不足用 seed/脱敏样本并标注 | M1-5、M1-12 | `tests/eval/recall_cases.json` 10 条；字段完整；仓库内无真实 QQ、密钥、未脱敏私聊 | `[x]` 2026-11-25（3 条脱敏真机测试 + 7 条 seed） |
 | M1-7 | 实现召回评测脚本并跑出结果：读取 case、检索上下文、判定答案；只读正式库 | M1-6 | 可重复运行；≥8/10 正确；报告写 `data/eval/results/`（gitignored）；不修改正式库 | `[x]` 2026-11-25（受控样本库 10/10；正式库快照 1/10，样本未完整覆盖） |
 | M1-8 | `/status`：owner-only，显示消息总数、最后对话时间、今日计数、调度/outbox 状态（未启用则明确写“未启用”） | M1-12 | owner 可用；非 owner 拒绝；不泄露正文/密钥；单测通过 | `[x]` 2026-11-25（离线及 owner 真机通过） |
-| M1-9 | `daily_metrics` v1：user/assistant 消息与命令计数按 `Asia/Shanghai` 日期 upsert | M1-12 | 计数正确；重复执行不重复累加；注入时钟测试通过 | `[x]` 2026-11-25（99 tests，真机待验证） |
+| M1-9 | `daily_metrics` v1：user/assistant 消息与命令计数按 `Asia/Shanghai` 日期 upsert | M1-12 | 计数正确；重复执行不重复累加；注入时钟测试通过 | `[x]` 2026-11-25（最终基线 97 passed；真机命令计数已验证，成功对话消息计数待验证） |
 | M1-10 | 清理死代码与文档指针：删除 `src/llm/context.py` 及对应测试；更新 README/文档链接 | M1-5 | grep 无运行引用；pytest 全绿；文档链接有效 | `[x]` 2026-11-25（97 tests，引用检查通过） |
-| M1-11 | 提交 M1 代码：每个任务验收后请求 owner 批准；至少在本里程碑结束前提交全部 M1 代码 | M1-12、M1-7、M1-8、M1-9、M1-10 | owner 批准；`git status` 仅剩忽略项；HEAD 上 pytest 全绿；不含 `.env`/`config.yaml`/`data/`/`logs/` | `[x]` 2026-11-25（owner 批准并已提交） |
+| M1-11 | 提交 M1 代码：每个任务验收后请求 owner 批准；至少在本里程碑结束前提交全部 M1 代码 | M1-12、M1-7、M1-8、M1-9、M1-10 | owner 批准；`git status` 仅剩忽略项；HEAD 上 pytest 全绿；不含 `.env`/`config.yaml`/`data/`/`logs/` | `[x]` 2026-11-25（owner 批准并提交至 `2101d0c`，未推送） |
 
-**M1 执行顺序**：M1-12（已完成）→ M1-6 → M1-7 → M1-8 → M1-9 → M1-10 → M1-11。按表格顺序逐项验收，不要开 M2。
+**M1 执行顺序（已全部完成）**：M1-12 → M1-6 → M1-7 → M1-8 → M1-9 → M1-10 → M1-11。M2 已获 owner 授权，继续按当前优先项逐项执行。
 
 ### M2 — 早报 + 睡前回顾/日记
 
@@ -60,11 +60,11 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
-| M2-1 | `providers/news.py` 源适配器：量子位、arXiv、Google AI Blog；HF 可选 | M0-4 | 3 源各 ≥1 条；单源失败不影响整体；mock 测试 | `[ ]` |
-| M2-2 | 新闻规范化 + 去重：canonical URL、标题指纹、tracking 清理 | M2-1 | URL/标题重复项合并；测试通过 | `[ ]` |
-| M2-3 | 新闻排序 + 中文摘要 JSON：title/summary/why/source/url | M0-3、M2-2 | schema 校验通过；10 次 ≥9 次可解析；URL 逐字接地、无编造 | `[ ]` |
-| M2-4 | `outbox`：表/迁移（status、attempts）、enqueue/flush、kind-specific 幂等键、社交额度/间隔、提醒例外 | M0-1、M1-3 | 社交类重复 flush 只发一次；不同 `reminder_id` 同日可发且不受 90 分钟间隔；安静时段社交不发、提醒发（关闭时顺延 08:00）；`sent` 才计额度；`missed/skipped/cancelled` 不重发；job_runs 与 outbox 状态分离；单测通过 | `[ ]` |
-| M2-5 | `scheduler`：APScheduler `AsyncIOScheduler` 在 `on_startup` 启动；窗口/jitter；可注入时钟 | M0-1、M2-4 | 测试 job 按计划触发；import 时不启动；窗口边界测试通过 | `[ ]` |
+| M2-1 | `providers/news.py` 源适配器：量子位、arXiv、Google AI Blog；HF 可选 | M0-4 | 3 源各 ≥1 条；单源失败不影响整体；mock 测试 | `[x]` 2026-11-25（本地 HTTP/RSS/Atom 测试 9 项；真实三源 10/10/20 条；全量 106 passed） |
+| M2-2 | 新闻规范化 + 去重：canonical URL、标题指纹、tracking 清理 | M2-1 | URL/标题重复项合并；测试通过 | `[x]` 2026-11-25（新增 20 项测试；全量 126 passed；真实三源 40 条完成规范化，本次无自然重复） |
+| M2-3 | 新闻排序 + 中文摘要 JSON：title/summary/why/source/url | M0-3、M2-2 | schema 校验通过；10 次 ≥9 次可解析；URL 逐字接地、无编造 | `[x]` 2026-11-25（新增 24 项测试；全量 150 passed；真实候选 40 条，10/10 首次通过 schema 与接地校验；标题/来源/URL 原样保留） |
+| M2-4 | `outbox`：表/迁移（status、attempts）、enqueue/flush、kind-specific 幂等键、社交额度/间隔、提醒例外 | M0-1、M1-3 | 社交类重复 flush 只发一次；不同 `reminder_id` 同日可发且不受 90 分钟间隔；安静时段社交不发、提醒发（关闭时顺延 08:00）；`sent` 才计额度；`missed/skipped/cancelled` 不重发；job_runs 与 outbox 状态分离；单测通过 | `[x]` 2026-11-25（新增 56 项；全量 206 passed；临时库 v1/v2→v3、备份/回滚及本地 HTTP 发送验证通过；尚未接入 QQ） |
+| M2-5 | `scheduler`：APScheduler `AsyncIOScheduler` 在 `on_startup` 启动；窗口/jitter；可注入时钟 | M0-1、M2-4 | 测试 job 按计划触发；import 时不启动；窗口边界测试通过 | `[x]` 2026-11-26（新增 31 项；全量 237 passed；真实 APScheduler 触发、窗口/jitter、job_runs 幂等/取消及离线 BotClient 生命周期通过；尚无业务 job） |
 | M2-6 | 早报 job + `/news` + `/simulate morning` + dry-run | M2-3、M2-4、M2-5 | 连续 2 天 3–4 条中文带链接；同一 `run_date` 重复触发只发一次；失败兜底；dry-run 不发 QQ | `[ ]` |
 | M2-7 | `daily_events` 汇总：消息、知识、新闻、备忘、媒体；migration 加 `ts/dedupe_key` + `UNIQUE(user_id,dedupe_key)`；`knowledge_notes` 加 `source_type/source_id` | M1-12、M2-1 | `record_event(occurred_at)` 写 UTC `ts` + 本地 `date`；重复 event 只 1 行；当天可查；知识来源可追溯；测试通过 | `[ ]` |
 | M2-8 | 睡前回顾 job：22:00–23:30 汇总日事件 → outbox | M2-7、M2-4 | 引用 ≥2 条真实事件；问 1–2 个问题；不编造；owner-only | `[ ]` |
@@ -85,7 +85,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | 提醒到期落在安静时段，开关为 false | 顺延 08:00，之后 `sent` |
 | 社交消息达到每日额度或间隔 <90 分钟 | `skipped`，不发 |
 | 窗口过期（早报 09:30 后 / 提醒超过 grace） | `missed`，不重发 |
-| 发送失败 | `failed`，attempts+1；≤3 次重试，超过终态 |
+| 发送失败 | `failed`，attempts+1；总计最多 3 次发送尝试（含首次），达到上限后终态 |
 | 发送失败且窗口已过期 | `missed`，不再重试 |
 | `sent/missed/skipped/cancelled` 再次 flush | 不重发 |
 | 社交 `skipped/missed/cancelled` | 不计入每日额度 |
@@ -151,15 +151,13 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 | 阻塞/风险 | 影响 | 当前应对 | 需要谁 |
 |---|---|---|---|
-| M1 代码未提交 | 代码丢失、文档与实现分叉 | M1-11 按任务请求提交；先保证测试全绿 | owner 批准 |
 | 其余 schema 缺口（事件幂等/日记梦总结/media/reminders） | 重跑/图片/提醒仍可能重复或缺失 | M2-7/M2-9/M2-11/M2.5-2/M2.6-4 的 migration | AI |
 | 正式库尚无完整 10 问样本 | 不能把正式库分数等同完整样本库验收 | 受控样本库已验收；正式库只读评测、尊重清空边界，两种结果分开记录 | owner/AI |
 | 真机环境未常驻 | 无法复验召回/启动 | 启动 NapCat + bot；记录时间与结果 | owner |
-| LLM 503（2026-11-23 已出现） | 对话失败 | `LLMError` 兜底；重试；必要时换可用模型 | owner |
+| LLM 上游 503（2026-11-25：`No available accounts`） | 对话失败，成功消息计数真机验证暂被阻断 | 保留 `LLMError` 兜底；上游恢复后再验证；未经 owner 指示不更换模型或 key | owner/上游 |
 | 无每日 DB 备份 | 数据丢失 | 先手动备份；M4-4 实现每日备份 | AI |
 | 30 天常开主机未提供 | M5 阻塞 | 保持本地开发；M5-1 标 `[!]` | owner |
 | `webui_token` 与 NapCat 不一致 | WebUI 登录失败（不影响 WS） | 修正 `config.yaml` 或 NapCat `webui.json` | owner |
-| 死代码/旧文档漂移 | 误导接手 AI | M1-10 清理；状态只认 HANDOFF | AI |
 | 范围蔓延（提前做 M2/M2.5/M2.6） | M1 拖延 | 本 PLAN 停车区；M1 验收前不开新线 | owner/AI |
 | QQ 风控/封号 | 机器人离线 | 低频主动、安静时段、不公开账号、小号测试 | owner |
 
