@@ -28,6 +28,8 @@ from src.jobs.morning import MORNING_WINDOW, MorningNewsJob
 from src.jobs.bedtime import BEDTIME_WINDOW, BedtimeReviewJob
 from src.jobs.daily_writing import DailyWritingJob
 from src.jobs.reading import ReadingJob
+from src.jobs.dreams import DreamJob
+from src.core.dream_commands import DreamCommands, is_dream_command
 from src.providers.llm import JsonLLMProvider
 from src.storage.db import DEFAULT_DB, connect, migrate
 from src.utils.logger import logger
@@ -45,11 +47,13 @@ morning_job = None
 bedtime_job = None
 daily_writing_job = None
 reading_job = None
+dream_job = None
+dream_commands = None
 outbox_service = None
 news_commands = None
 conversation_lock = asyncio.Lock()
 
-HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（08:00–09:30）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送"
+HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（08:00–09:30）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送\n/dream [YYYY-MM-DD] - 查看梦（虚构重组）"
 
 
 @bot.on_startup()
@@ -72,6 +76,8 @@ async def on_startup():
         scheduler_service.scheduler.add_job(outbox_service.flush, 'interval', seconds=30, id='outbox_flush')
     if reading_job is not None and reading_job.enabled:
         scheduler_service.add_job('daily_reading', CronTrigger(hour=21, minute=0, timezone=SHANGHAI), reading_job)
+    if dream_job is not None:
+        scheduler_service.add_job('daily_dream', CronTrigger(hour=23, minute=45, timezone=SHANGHAI), dream_job)
     if daily_writing_job is not None:
         scheduler_service.add_job('daily_writing', CronTrigger(hour=23, minute=30, timezone=SHANGHAI),
                                   daily_writing_job)
@@ -103,10 +109,15 @@ async def on_private(event: PrivateMessageEvent):
         async with conversation_lock:
             if conversation_service is None:
                 raise RuntimeError("conversation storage is not initialized")
-            if message in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS:
+            if message in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS or is_dream_command(message):
                 if message == "/status" and status_service is None:
                     raise RuntimeError("status storage is not initialized")
                 if not conversation_service.apply_command(user_id, message, channel_message_id):
+                    return
+                if is_dream_command(message):
+                    if dream_commands is None:
+                        raise RuntimeError('dream commands are not initialized')
+                    await event.api.send_private_plain_text(user_id, await dream_commands.execute(message))
                     return
                 if message in NEWS_COMMANDS:
                     if news_commands is None:
@@ -139,7 +150,7 @@ async def on_private(event: PrivateMessageEvent):
 
     except Exception as e:
         print(f"[私聊处理出错] {user_id}: {type(e).__name__}")
-        if message == "/simulate morning --dry-run":
+        if message == "/simulate morning --dry-run" or is_dream_command(message):
             raise
         try:
             await event.api.send_private_plain_text(
@@ -168,8 +179,9 @@ def scheduled_status() -> str:
     bedtime = scheduler_service.scheduler.get_job('bedtime_review')
     writing = scheduler_service.scheduler.get_job('daily_writing')
     reading = scheduler_service.scheduler.get_job('daily_reading')
+    dream = scheduler_service.scheduler.get_job('daily_dream')
     worker = scheduler_service.scheduler.get_job('outbox_flush')
-    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading else '未启用'}",
+    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading or dream else '未启用'}",
              f"outbox：{'已启用' if worker else '未启用'}"]
     if morning is not None and morning.next_run_time is not None:
         lines.append('下次早报：' + morning.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
@@ -182,6 +194,9 @@ def scheduled_status() -> str:
                      + '（Asia/Shanghai）')
     if writing is not None and writing.next_run_time is not None:
         lines.append('下次日记/日总结：' + writing.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
+                     + '（Asia/Shanghai）')
+    if dream is not None and dream.next_run_time is not None:
+        lines.append('下次梦境：' + dream.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
                      + '（Asia/Shanghai）')
     return '\n'.join(lines)
 
@@ -201,6 +216,8 @@ if __name__ == "__main__":
     bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
     reading_job = ReadingJob(DEFAULT_DB, config.owner_qq, json_llm, enabled=config.reading_enabled)
     daily_writing_job = DailyWritingJob(DEFAULT_DB, config.owner_qq, json_llm)
+    dream_job = DreamJob(DEFAULT_DB, config.owner_qq, json_llm)
+    dream_commands = DreamCommands(DEFAULT_DB, config.owner_qq)
     news_commands = NewsCommands(scheduler_service, morning_job)
     print("=" * 60)
     print("🤖 赛博助手启动中...")

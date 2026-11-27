@@ -229,8 +229,8 @@ def test_writing_migration_preserves_legacy_and_backs_up(tmp_path, old_version):
             con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
             con.execute("INSERT INTO diaries(user_id,date,content,mood) VALUES (1,'2026-11-28','旧日记','旧心情')")
             con.execute("INSERT INTO daily_summaries(user_id,date,summary) VALUES (1,'2026-11-28','旧总结')")
-        assert migrate(con) == LATEST_VERSION == 5
-        assert migrate(con) == 5
+        assert migrate(con) == LATEST_VERSION
+        assert migrate(con) == LATEST_VERSION
         assert tuple(con.execute('SELECT content,mood,source_event_ids FROM diaries').fetchone()) == ('旧日记', '旧心情', None)
         assert tuple(con.execute('SELECT summary,source_event_ids FROM daily_summaries').fetchone()) == ('旧总结', None)
         assert con.execute('PRAGMA foreign_key_check').fetchall() == []
