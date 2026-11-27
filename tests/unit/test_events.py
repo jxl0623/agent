@@ -133,8 +133,8 @@ def test_event_migration_preserves_legacy_data_and_backup(tmp_path, old_version)
         con.execute("INSERT INTO daily_events(user_id,date,type,content) VALUES (1,'2026-11-28','memo','legacy')")
         con.execute("INSERT INTO knowledge_notes(user_id,raw,created_at) VALUES (1,'legacy knowledge',?)", (NOW.isoformat(),))
         con.commit()
-        assert migrate(con) == LATEST_VERSION == 4
-        assert migrate(con) == 4
+        assert migrate(con) == LATEST_VERSION
+        assert migrate(con) == LATEST_VERSION
         row = con.execute('SELECT content,ts,dedupe_key FROM daily_events').fetchone()
         assert tuple(row) == ('legacy', None, None)
         assert tuple(con.execute('SELECT raw,source_type,source_id FROM knowledge_notes').fetchone()) == (

@@ -154,7 +154,7 @@ migrate(con) -> int                        # schema_version，幂等
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
 - 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
-- 隔离开发分支基线为 migrations 001–004（schema v4）：消息幂等、outbox 发送字段、日事件时间/去重与知识来源字段已实现；尚未部署至正在验收的实例。其余目标约束在 migration 005+ 实现。正式库版本以只读核对为准。
+- 隔离开发分支基线为 migrations 001–005（schema v5）：消息幂等、outbox 发送字段、日事件时间/去重与知识来源，以及日记/日总结唯一键和来源字段已实现；尚未部署至正在验收的实例。梦及其余目标约束留待对应任务迁移。正式库版本以只读核对为准。
 - 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
 
@@ -189,7 +189,7 @@ migrate(con) -> int                        # schema_version，幂等
 - v1 的 `media.message_id` 在 migration 006 中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。
 - `memos` 目标只存备忘文本；提醒发送只由 `reminders` 驱动。v1 的 `memos.due_at/status` 在 migration 中标记 deprecated，不再写入/读取。
 - `reminders` 创建 `idem_key` 由规范化 content+due_at 生成（或调用方提供）；状态联动：outbox `sent` → `sent`，`missed` → `missed`，用户取消 → `cancelled`，用户完成 → `done`；重复提醒 sent 后计算下一次 `due_at` 并保持 `pending`。
-- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源（均已实现；004 仅隔离验证）；005 diaries/dreams/summaries；006 media/message_media；007 reminders。编号可在实现时调整，但不要在 001 上直接改。
+- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源（均已实现；004 仅隔离验证）；005 diaries/summaries（M2-9 已实现，仅隔离验证）；dreams 留待 M2-11；后续 media/message_media、reminders。编号可在实现时调整，但不要在 001 上直接改。
 
 检索：
 
@@ -268,9 +268,19 @@ M1 召回验收：
 8. 无真实事件时不调用模型、不写虚构经历；无事件则不留空 artifact。
 9. provenance 链：日记/梦/总结 → `source_event_ids` → `daily_events` → message/media/news；手动重跑默认 `DO NOTHING`，显式 regenerate 才覆盖，dry-run 不写。
 
+**M2-9 当前实现（隔离，未部署）**：
+
+- `DailyWritingJob` 在 23:30 生成内部日总结与日记，不触发 outbox/QQ；记忆整理、梦、查看命令与自动开机补偿不属于此任务。可显式传入过去的 `run_date: date` 补做内部产物，拒绝未来日期；默认使用上海当天，跨午夜生成仍保留开始时的日期。
+- 只加载 owner 当天有时间且不晚于当前时刻的事件；无有效事件不调用模型、不写空产物。一条有效事件即可生成。旧事件未知时间不推测补齐。
+- 同一次 JSON 调用返回 `summary/diary/evidence`，evidence 为不同的真实事件 ID 与逐字引文；每条引文必须来自对应事件，并以 `「引文」` 同时出现在日总结与日记中。日记以“我”开头、AI 助手第一人称，200–400 个非空白 Unicode 字符（含标点），总长度也不超过 400 字符。失败最多修复一次，仍失败则抛出，不降级拼凑正文。
+- 提示词区分用户陈述、新闻材料与 AI 经历，禁止推断情绪/身体经历；代码只机械验证结构、字数、开头、ID 和引文，不宣称这些检查能证明自由叙事全文无幻觉。真实模型叙事事实一致性仍需抽检。
+- migration 005 给 `daily_summaries/diaries` 增加可空 `source_event_ids` 和 `(user_id,date)` 唯一索引；旧正文/心情保留，来源未知仍 NULL。发现历史重复时迁移原样失败并回滚，不自动删行；既有迁移器先创建备份。dreams 不在本次迁移范围。
+- 新生成产物的来源 JSON 非空；两表在 `BEGIN IMMEDIATE` 同事务保存。默认 `DO NOTHING`，重跑复用已保存正文；存在单个旧产物时只补缺失表，不覆盖旧内容。显式 `regenerate=True` 才更新正文/来源并清空旧 mood/highlights，更新失败两表一起回滚。并发默认运行保留首次提交的一对正文；可能重复调用模型，不重复落行。
+- dry-run 可全天调用，重新生成预览但不落库/发送；时间、日期、模型均可注入。验证使用临时数据库和本地 HTTP 协议服务，不等同真实模型验收。
+
 ### 5.6 调度与补偿
 
-- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。运行实例仍固定于 `130aed9`，未部署 M2-7/M2-8。
+- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 开发版增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。运行实例仍固定于 `130aed9`，未部署 M2-7～M2-9。
 - APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
 - `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
 - 单 owner 任务串行；SQLite 在线程中运行，`BEGIN IMMEDIATE` 原子认领 `(job,run_date)`，存在 running 时不并发；success/skipped 不重跑、failed 可重试。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。硬退出后的 running 恢复仍由可靠性阶段负责。
