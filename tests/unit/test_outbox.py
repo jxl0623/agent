@@ -473,3 +473,24 @@ def test_night_policy_is_rechecked_for_previously_enqueued_reminder(tmp_path):
         assert len(received) == 1
 
     asyncio.run(run())
+
+
+def test_sqlite_writer_contention_does_not_block_event_loop(tmp_path):
+    async def run():
+        async with delivery() as (send, received):
+            box = service(tmp_path, send)
+            remind(box, 'r1', at(9))
+            blocker = connect(box.db_path)
+            blocker.execute('BEGIN IMMEDIATE')
+            task = asyncio.create_task(box.flush(now=at(9)))
+            try:
+                # Only the worker may wait on SQLite; this timer must be able to release it.
+                await asyncio.sleep(0.05)
+                blocker.rollback()
+                assert await task == 1
+            finally:
+                blocker.close()
+                await task
+        assert len(received) == 1
+
+    asyncio.run(run())

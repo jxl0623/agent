@@ -2,7 +2,7 @@
 
 > **一句话**：一个运行在 QQ 上的主动式 AI 伴侣——长期记忆、主动日程、夜间反思与数字生活。
 >
-> **当前阶段**：**M2 进行中（本地开发，M1 已完成）**。M0 已完成；QQ 私聊、owner 白名单、SQLite 持久化上下文、入站消息幂等（migration 002）已完成；10 问关键词证据召回已完成（受控样本 10/10）；owner-only `/status` 与命令计数已通过真机观察（显示计数 1）；成功对话后的 user/assistant 消息计数仍待验证。2026-11-25 普通消息遇到上游 `503 - No available accounts`，机器人已返回 LLM 失败兜底。M1 已按 owner 批准提交为 `2101d0c`（未推送）；旧内存上下文及其专属测试已删除；其余 schema 约束属于后续阶段；新闻三源适配器、规范化/去重及中文排序摘要已实现并通过独立在线验证，尚未接入机器人；独立 outbox 与调度器已实现，调度生命周期已接入入口，但业务 job/QQ 主动发送尚未接入；M2 其余能力及后续阶段未实现；30 天实验等待常开主机。
+> **当前阶段**：**M2 进行中（本地开发，M1 已完成）**。M0 已完成；QQ 私聊、owner 白名单、SQLite 持久化上下文、入站消息幂等（migration 002）已完成；10 问关键词证据召回已完成（受控样本 10/10）；owner-only `/status` 与命令计数已通过真机观察（显示计数 1）；成功对话后的 user/assistant 消息计数仍待验证。2026-11-25 普通消息遇到上游 `503 - No available accounts`，机器人已返回 LLM 失败兜底。M1 已按 owner 批准提交为 `2101d0c`（未推送）；旧内存上下文及其专属测试已删除；其余 schema 约束属于后续阶段；新闻三源适配器、规范化/去重及中文排序摘要已实现并通过独立在线验证；独立 outbox、调度器与早报 job 已实现，早报调度/outbox 轮询/owner 命令已接入入口；真实早报 dry-run 通过，连续两天 QQ 投递尚待验收；M2 其余能力及后续阶段未实现；30 天实验等待常开主机。
 >
 > **给 Codex**：先读下方「给 Codex 的交接协议」，再读 §2、§4。任务只在 `PLAN.md`，不要从本文件推断 TODO。
 
@@ -27,19 +27,19 @@
 1. 读本协议、§2 当前状态表、§4 核心约束。
 2. 读 `PLAN.md` §0 和当前任务行；只做该任务，不提前做下一阶段。任务为 `[x]` 不要重做；为 `[!]` 先报告阻塞。
 3. 读 `docs/DESIGN.md` 对应章节；表结构以 `src/storage/migrations/*.sql` 为准。
-4. 跑 `python -m pytest -q` 确认基线（当前 237 passed）；跑 `git status --short` 确认工作区状态。
+4. 跑 `python -m pytest -q` 确认基线（当前 261 passed）；跑 `git status --short` 确认工作区状态。
 5. 文档/代码冲突时，以代码、测试、正式库现状为准；先报告，不要猜。
 
 ### 当前执行边界（2026-11-26）
 
-- 里程碑：**M1 已完成**；M1 代码已按 owner 批准提交（`2101d0c`，未推送）；owner 已明确授权进入 M2，当前已实现新闻三源适配器、规范化/去重、中文排序摘要、独立 outbox 及调度器；调度在 bot.on_startup 启动、on_close 关闭，尚无业务 job。
-- 已完成：M1-1..M1-12；10 问关键词证据召回：受控样本库 10/10，正式库只读快照 1/10（样本未完整覆盖且尊重清空边界）；当前测试基线 237 passed。
+- 里程碑：**M1 已完成**；M1 代码已按 owner 批准提交（`2101d0c`，未推送）；owner 已明确授权进入 M2，当前已实现新闻三源适配器、规范化/去重、中文排序摘要、独立 outbox 及调度器；调度在 bot.on_startup 启动、on_close 关闭；早报与 outbox 轮询已接入，连续两天真机投递尚未验证。
+- 已完成：M1-1..M1-12；10 问关键词证据召回：受控样本库 10/10，正式库只读快照 1/10（样本未完整覆盖且尊重清空边界）；当前测试基线 261 passed。
 - 真机计数证据：`/status` 显示命令计数为 1；成功对话后的 user/assistant 计数仍待验证。2026-11-25 一条普通消息遇到上游 `503 - No available accounts`，LLM 失败兜底已触发；该次未验证成功消息计数。
 - 未完成：M2 其余能力及后续阶段；M2 按 owner 授权逐项执行，**禁止自动开始 M2.5/M2.6**。
 - 正式库 `data/agent.db` 已是 schema v2（2026-11-25 只读核对）。**不要手动迁移/修改正式库**；验证迁移用副本或临时库。
 - M1 已提交到 `2101d0c`；不要用 `git reset --hard`/`git checkout --`/`git clean` 丢弃后续改动。
 - 不要为测试启动 `bot_main.py`/NapCat：会连接真实 QQ 并迁移正式库；真机验证由 owner 做。
-- M1-11 提交已获 owner 明确授权；之后没有新的明确要求，不 commit/push。
+- owner 于 2026-11-26 授权按需要 commit 后继续；M2-1～M2-5 已提交为 `870058e`，M2-6 为独立实现提交；不 push。该授权不改变正式库/QQ 验证边界。
 
 ### 编码流程
 
@@ -54,7 +54,7 @@
 
 - `bot_main.py` 是 composition root；handler 不写 SQL、不直接调 LLM、不发 HTTP。
 - 当前对话路径：`bot_main.py` → `src/core/conversation.py` → `src/core/memory.py` → `src/storage/db.py`；状态查询走 `src/core/status.py` 的 SQLite 只读连接；消息与命令的每日计数走 `src/core/metrics.py`，命令入口调用 `ConversationService.apply_command`。
-- `src/channels/`、`src/jobs/`、`src/core/agent.py` 仍是契约；`src/providers/news.py` 已实现独立抓取，`src/providers/llm.py::JsonLLMProvider` 和 `src/core/news.py` 已实现结构化排序摘要，`src/core/outbox.py` 已实现独立发送队列；均尚未接入机器人；私聊 LLM 仍在 `src/llm/client.py`。
+- `src/channels/`、`src/core/agent.py` 与 `src/jobs/contracts.py` 仍是契约；`src/jobs/morning.py` 已串联新闻抓取、结构化排序摘要与 outbox，并接入机器人入口；私聊 LLM 仍在 `src/llm/client.py`。
 - 旧内存上下文 `src/llm/context.py` 及专属测试已在 M1-10 删除；当前持久上下文实现位于 `src/core/conversation.py`。
 - 入站消息必须带 `(channel, channel_message_id)`；重复投递丢弃；检索发生在写入当前消息之前；写入用 `add_turn` 原子完成。
 - 不要移除或弱化 owner gate、`channel_message_id` 查重、检索先于写入、`LLMError` 兜底；它们是 M1 验收点。
@@ -81,7 +81,7 @@ python -m compileall -q src bot_main.py
 git status --short
 ```
 
-基线是 **237 passed**；与基线不一致就先报告。测试不依赖真实 QQ/LLM；真机验证由 owner 启动 NapCat/bot，不要用主号或公开账号。迁移验证：复制 `data/agent.db` 到临时目录再 `connect/migrate`，不要直接迁移正式库。失败时报告失败测试名和关键错误，不要贴大段日志/正文。
+基线是 **261 passed**；与基线不一致就先报告。测试不依赖真实 QQ/LLM；真机验证由 owner 启动 NapCat/bot，不要用主号或公开账号。迁移验证：复制 `data/agent.db` 到临时目录再 `connect/migrate`，不要直接迁移正式库。失败时报告失败测试名和关键错误，不要贴大段日志/正文。
 
 ### 完成定义（DoD）
 
@@ -113,7 +113,7 @@ git status --short
 - **现在能跑**：owner 私聊对话、非 owner 私聊静默、群聊静默、`/help`、`/clear`、owner-only `/status`、每日消息/命令计数；真机已观察到命令计数为 1，成功对话消息计数待验证；SQLite 持久化上下文与有限历史召回。
 - **现在不能**：调度、主动消息、早报、睡前回顾、日记/梦、图片理解、工具调用、记忆 v2。这些目前只有表结构或接口契约，没有运行逻辑。
 - **数据完整性部分收口**：入站消息幂等（`channel_message_id` + 部分唯一索引）已实现；`daily_events` 仍缺 `ts/dedupe_key`；日记/梦/总结仍缺唯一约束与 `source_event_ids`；`media` 仍缺多消息关联；`reminders` 表未建。
-- **代码状态**：M1 已提交（`2101d0c`，未推送）；`src/providers/news.py`、`src/providers/llm.py`、`src/core/news.py` 已实现独立新闻链路，其余 channels/jobs/agent 仍是契约；真实运行路径仍是 `bot_main.py` + `src/core/conversation.py`。
+- **代码状态**：M1 已提交（`2101d0c`，未推送）；`src/providers/news.py`、`src/providers/llm.py`、`src/core/news.py`、`src/jobs/morning.py` 已组成早报链路；channels/agent 仍是契约；对话路径仍是 `bot_main.py` + `src/core/conversation.py`。
 
 ---
 
@@ -145,7 +145,7 @@ netstat -ano | findstr :3001
 python -m pytest -q
 ```
 
-看到 `Bot 已就绪` 即启动成功；测试当前为 **237 passed**（2026-11-26）。只允许一个 bot 实例，重复启动会重复回复；关闭时先关 bot，再关 NapCat/QQ。
+看到 `Bot 已就绪` 即启动成功；测试当前为 **261 passed**（2026-11-26）。只允许一个 bot 实例，重复启动会重复回复；关闭时先关 bot，再关 NapCat/QQ。
 
 ---
 
@@ -167,20 +167,20 @@ python -m pytest -q
 | 日志（loguru，控制台 + 按天文件，不记正文） | ✅ | ⚠️ 覆盖非 owner/群聊场景 | ✅ | ✅ | ✅ |
 | LLM 客户端 + `LLMError` + 失败兜底 | ✅ | ✅ | ✅ | ✅（2026-11-25 上游 503 兜底） | ✅ |
 | 配置分离（`.env` / `config.yaml`）+ 必填 fail-fast | ✅ | ✅ | ✅ | ✅ | ✅ |
-| SQLite schema v1/v2 → v3 迁移 + WAL + 迁移前备份 | ✅ | ✅ 临时库升级/回滚/重复迁移 | ⚠️ 正式库仍为 v2 | ⚠️ v3 未用于真机 | ⚠️ 003 未提交 |
+| SQLite schema v1/v2 → v3 迁移 + WAL + 迁移前备份 | ✅ | ✅ 临时库升级/回滚/重复迁移 | ⚠️ 正式库仍为 v2 | ⚠️ v3 未用于真机 | ✅ 003 已提交于 `870058e` |
 | 10 问关键词证据召回评测 | ✅ 样本 + 离线脚本 | ✅ 受控样本库 10/10 | — 离线工具 | ⚠️ 正式库快照 1/10；样本未完整覆盖 | ✅ |
 | 持久化上下文（最近 N 轮 + FTS/LIKE 召回） | ✅ | ✅ | ✅ | ✅ owner 手测召回/重启；受控样本库 10/10；正式库快照 1/10 | ✅ |
 | 用户隔离 + 输入/上下文长度上限 | ✅ | ✅ | ✅ | ⚠️ 单用户真机；隔离仅离线测试 | ✅ |
 | 入站消息幂等（`channel_message_id` 唯一） | ✅ | ✅ | ✅ | ⚠️ 未专门做重复投递真机 | ✅ |
 | 数据模型硬化（事件幂等键、日记/梦/总结唯一+来源、media 多消息关联、reminders） | ⚠️ 仅 messages 幂等（002）；其余未做 | ⚠️ 仅 002 测试 | ⚠️ 仅消息路径 | ❌ | ⚠️ 仅 migration 002 已提交 |
-| 分层骨架（channels/core/providers/jobs） | ⚠️ channels/jobs/agent 仍为契约；新闻链路已独立实现 | ✅ 导入及新闻链路测试 | ❌ 私聊仍走 `bot_main.py` + `core/conversation.py` | ❌ | ⚠️ 新闻链路未提交 |
-| outbox（幂等 / 7 状态 / 社交和提醒策略） | ✅ `core/outbox.py` + migration 003 | ✅ 56 项新增测试（含迁移/配置） | ❌ 尚未接入调度/QQ | — 本地 HTTP 与临时 SQLite 验证 | ❌ |
-| 调度器（窗口/jitter/job_runs 幂等） | ✅ `core/scheduler.py` | ✅ 31 项新增测试 | ✅ 入口启动/关闭回调；尚无业务 job | ⚠️ 无适配器 BotClient + 真实 APScheduler 离线验证，未连 QQ | ❌ |
-| 主动消息 jobs / 启动补偿 | ❌ | ❌ | ❌ | ❌ | ❌ |
-| 新闻三源适配器（量子位 / arXiv / Google AI Blog） | ✅ | ✅ 9 项离线测试 | ❌ 未接入机器人 | — 独立在线抓取 10/10/20 条，非 QQ 真机 | ❌ |
-| 新闻规范化 / 去重（canonical URL、标题指纹、tracking 清理） | ✅ | ✅ 20 项新增测试；保留较新条目与原始 URL | ❌ 未接入机器人 | — 真实三源 40 条；本次无自然重复 | ❌ |
-| 新闻排序 / 中文摘要 JSON | ✅ `core/news.py` + `providers/llm.py` | ✅ 24 项新增测试 | ❌ 未接入机器人 | — 40 条真实候选，10/10 首次通过 schema 与接地校验 | ❌ |
-| 早报（新闻源 → 排序 → 摘要 → 发送） | ⚠️ 已有独立抓取/去重/排序摘要；发送未实现 | ⚠️ 仅独立新闻链路 | ❌ | ❌ | ❌ |
+| 分层骨架（channels/core/providers/jobs） | ⚠️ channels/agent/jobs contracts 仍为契约；早报链路已实现 | ✅ 导入及新闻链路测试 | ✅ 早报已接入；私聊仍走 `bot_main.py` + `core/conversation.py` | ❌ | ✅ 新闻链路 `870058e` |
+| outbox（幂等 / 7 状态 / 社交和提醒策略） | ✅ `core/outbox.py` + migration 003 | ✅ 含写锁竞争不阻塞事件循环 | ✅ 早报发送 + 30 秒轮询，发送端强制 owner | ⚠️ 本地 HTTP + 临时库通过；QQ 待验证 | ✅ 基础实现 `870058e`；运行接入随 M2-6 提交 |
+| 调度器（窗口/jitter/job_runs 幂等） | ✅ `core/scheduler.py` | ✅ 含早报/outbox 注册与状态展示 | ✅ 入口启动/关闭；窗口内随机早报 + 30 秒 outbox | ⚠️ 离线 BotClient/真实 APScheduler 通过；QQ 待验证 | ✅ 基础实现 `870058e`；早报注册随 M2-6 提交 |
+| 其余主动消息 jobs / 启动补偿 | ❌ | ❌ | ❌ | ❌ | ❌ |
+| 新闻三源适配器（量子位 / arXiv / Google AI Blog） | ✅ | ✅ 9 项离线测试 | ✅ 早报调用 | — 独立在线抓取 10/10/20 条，非 QQ 真机 | ✅ `870058e` |
+| 新闻规范化 / 去重（canonical URL、标题指纹、tracking 清理） | ✅ | ✅ 20 项新增测试；保留较新条目与原始 URL | ✅ 早报调用 | — 真实三源 40 条；本次无自然重复 | ✅ `870058e` |
+| 新闻排序 / 中文摘要 JSON | ✅ `core/news.py` + `providers/llm.py` | ✅ 24 项新增测试 | ✅ 早报调用 | — 40 条真实候选，10/10 首次通过 schema 与接地校验 | ✅ `870058e` |
+| 早报（新闻源 → 排序 → 摘要 → 发送） | ✅ `jobs/morning.py`；固定 3 条或诚实兜底 | ✅ 模拟连续两天 + 本地 HTTP/SQLite 端到端 | ✅ 已接入早报调度/命令/outbox | ⚠️ 2026-11-26 真实源/LLM dry-run 3 条；连续两天 QQ 待验收 | ✅ M2-6 独立实现提交；真机验收未完成 |
 | 睡前回顾 | ❌ | ❌ | ❌ | ❌ | ❌ |
 | 日记 | ❌ | ❌ | ❌ | ❌ | ❌ |
 | 梦 | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -190,9 +190,10 @@ python -m pytest -q
 | 记忆 v2（embeddings / hybrid / 50 问 / consolidation） | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `daily_metrics` v1（user/assistant 消息与命令计数） | ✅ | ✅ | ✅ | ⚠️ 命令计数已见 1；成功对话消息计数待验证 | ✅ |
 | `/status`（状态、上海今日消息/命令数） | ✅ | ✅ | ✅ | ⚠️ 已真机看到命令计数 1；消息计数待成功对话验证 | ✅ |
-| `/news`、`/diary`、`/dream`、`/simulate` | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `/news`、`/simulate morning [--dry-run]` | ✅ owner-only + 命令收据幂等 | ✅ 含重投递/拒绝/dry-run 异常不发 QQ | ✅ 入口接入 | ⚠️ QQ 手测待验收 | ✅ M2-6 实现提交 |
+| `/diary`、`/dream`、`/simulate night` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | 可靠性（job_runs 补偿 / 故障注入 / 监控 / 每日备份） | ❌ 仅 `job_runs` 表 | ❌ | ❌ | ❌ | ❌ |
-| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 237 passed | — | — | ⚠️ M1 已提交；新闻/outbox/调度测试未提交 |
+| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 261 passed | — | — | ✅ M1/M2 基础已提交；早报测试随 M2-6 提交 |
 | 常开部署 + 30 天实验 | ❌ | — | ❌ | ❌ | ❌ |
 | 公开 README / demo / 简历材料 | ⚠️ README 已有，但非公开/简历版 | ❌ | — | ❌ | ✅ README 已提交 |
 
@@ -200,10 +201,12 @@ python -m pytest -q
 
 - 真机：owner 已在 2026-11-24 提供旧内容召回、`/clear` 隔离、新内容召回与重启后召回的手测结果；清空后的误导性“首次对话”提示已修复并手测通过。2026-11-25 只读核对正式库 schema v2、1 个用户、46 条消息；旧消息仍在，清空边界生效。
 - 召回：`data/eval/results/20261125T042846Z_seed_1614a293.json` 为受控样本库 10/10；`20261125T042845Z_database_61f52ae0.json` 为正式库快照 1/10。前两条代号在清空边界之前，第三条可召回；其余合成样本未完整进入正式库。报告不含正文/账号，正式库文件哈希未变化；口径见 `tests/eval/README.md`。
-- 测试：`python -m pytest -q` → 237 passed（2026-11-26）；包含样本校验、评分反例、用户隔离、清空边界、v1 副本迁移、WAL 快照一致性与 CLI 退出码；另含 `/status` 权限、只读统计、上海日界线及帮助入口测试；新增每日指标重复刷新、重启/跨日/并发去重、事务回滚、用户隔离与入口拒绝不计数测试。
-- 调度器：`SchedulerService.start(bot)` 在 `bot.on_startup` 调用，在 `on_close` 取消并等待任务清理；上海时区、可注入业务时钟、窗口内 Cron jitter，执行前复查窗口。默认 coalesce=True/max_instances=1/misfire_grace_time=30；单 owner 串行，job_runs 按 `(job,run_date)` 原子认领，success/skipped 去重、failed 可重试，异常只存类型并原样抛出。SQLite 在线程中执行；正常取消落 failed；进程硬退出遗留 running 不自动恢复，留待可靠性阶段。当前未注册业务 job 或 outbox 轮询，所以 `/status` 的业务调度/outbox 仍显示未启用。
-- outbox：`enqueue` 保留首次 payload、kind-specific 幂等键；`flush` 用 SQLite 原子认领并按用户串行，只有成功 `sent` 计额度；社交默认 3/硬上限 4 条与 90 分钟间隔，提醒独立 20 条，关闭夜间提醒时顺延 08:00 并重算宽限。迁移 003 新增 `attempts/last_error`，错误仅存类型且原样抛出。发送中断保留 `sending`，本阶段不自动回收，也不保证远端成功与本地确认之间的端到端 exactly-once；恢复留待可靠性阶段。尚未接入调度/QQ，`/status` 仍显示未启用。
-- `/status`：owner 于 2026-11-25 的真机截图显示命令计数为 1，证明命令计数已在真机运行；入口先记录本次命令，因此该数包含本次 `/status`。user/assistant 计数只包含成功写入的对话；同日普通消息遇到 `503 - No available accounts` 并触发兜底，故成功对话计数尚未得到真机验证，这不是本地计数代码故障的证据。业务调度/outbox 仍未启用；状态查询不调用 LLM、不展示正文/密钥。
+- 测试：`python -m pytest -q` → 261 passed（2026-11-27 最终回归）；包含样本校验、评分反例、用户隔离、清空边界、v1 副本迁移、WAL 快照一致性与 CLI 退出码；另含 `/status` 权限、只读统计、上海日界线及帮助入口测试；新增每日指标重复刷新、重启/跨日/并发去重、事务回滚、用户隔离与入口拒绝不计数测试。
+- 早报：新闻 48 小时/论文 72 小时，排除无时间和未来条目，至少 3 个候选才调用 LLM；保存恰好 3 条中文摘要、原始标题/来源/URL。`news_items.pushed_at` 与 outbox sent 在同一事务更新；失败复用首次 payload，避免重试重新生成。预览脚本 `python -m scripts.eval_morning` 仅访问真实源/LLM及临时库，报告在 `data/eval/results/20261126T142205Z_morning_preview.json`（gitignored），3 条且库内容不变；此证据不代表摘要事实准确率或连续两天 QQ 投递。
+- 早报命令：`/news`、`/simulate morning` 只在 08:00–09:30 发送；`/simulate morning --dry-run` 全天可验证生成，不发任何 QQ（含异常回复），不写新闻/outbox/job_runs，但入口仍写命令幂等收据和计数。直接 job dry-run 连命令收据也不写。QQ 命令 dry-run 不返回预览；查看实际预览使用本地评测脚本报告。
+- 调度器：`SchedulerService.start(bot)` 在 `bot.on_startup` 调用，在 `on_close` 取消并等待任务清理；上海时区、可注入业务时钟、窗口内 Cron jitter，执行前复查窗口。默认 coalesce=True/max_instances=1/misfire_grace_time=30；单 owner 串行，job_runs 按 `(job,run_date)` 原子认领，success/skipped 去重、failed 可重试，异常只存类型并原样抛出。SQLite 在线程中执行；正常取消落 failed；进程硬退出遗留 running 不自动恢复，留待可靠性阶段。M2-6 已注册早报和 30 秒 outbox 轮询，状态随运行与注册情况展示；尚无补偿启动逻辑。
+- outbox：`enqueue` 保留首次 payload、kind-specific 幂等键；`flush` 用 SQLite 原子认领并按用户串行，只有成功 `sent` 计额度；社交默认 3/硬上限 4 条与 90 分钟间隔，提醒独立 20 条，关闭夜间提醒时顺延 08:00 并重算宽限。迁移 003 新增 `attempts/last_error`，错误仅存类型且原样抛出。发送中断保留 `sending`，本阶段不自动回收，也不保证远端成功与本地确认之间的端到端 exactly-once；恢复留待可靠性阶段。已由 M2-6 接入调度/QQ API；专项验证未发送真实 QQ，连续两天真机仍待验收。
+- `/status`：owner 于 2026-11-25 的真机截图显示命令计数为 1，证明命令计数已在真机运行；入口先记录本次命令，因此该数包含本次 `/status`。user/assistant 计数只包含成功写入的对话；同日普通消息遇到 `503 - No available accounts` 并触发兜底，故成功对话计数尚未得到真机验证，这不是本地计数代码故障的证据。`/status` 现按内存运行状态显示业务调度/outbox 是否启用及下次早报时间；状态查询不调用 LLM、不展示正文/密钥。
 - `daily_metrics` v1：消息写入与当天消息数 upsert 同一事务，按已保存记录重算，重复刷新不累加；已触达日期会包含该日旧消息，不批量回填其他历史日期。支持 `/help`、`/帮助`、`/clear`、`/status` 命令计数，自启用后记录，不追算过去命令。agent_state 的 metrics_command 收据按 channel/message_id 去重，重复投递不再执行/回复，重启与跨日仍有效；`/clear` 边界更新与命令收据/计数同事务。系统消息、命令文本及命令回复不计为 user/assistant 聊天数，LLM 失败不计数。无需新增 migration，正式库未手动修改。
 - 新闻摘要：`python -m scripts.eval_news_digest` 对 40 条真实公开候选做 10 次调用，首次 10/10 通过 schema/标题来源URL 接地校验；报告 `data/eval/results/20261125T143910Z_news_digest.json`；另存同名前缀 `_source_audit.json` 的二次抓取来源快照，抽查首末轮的主要数字均可对应源摘要。摘要依据 feed 内容，不抓取全文；程序接地校验不等于语义真实性校验。
 - M1-10：删除 `src/llm/context.py` 及 `tests/unit/test_context.py`；README 目录和 HANDOFF 架构/技术债指针已同步。
@@ -241,7 +244,7 @@ QQ → NapCat (WS 3001) → NcatBot 5.5.11 → bot_main.py
 | 层 | 职责 | 现状 |
 |---|---|---|
 | `channels/` | 解析 NcatBot 事件为 DTO；发送纯文本 | 仅 `qq.py` 契约 |
-| `core/` | 对话、记忆、调度、outbox、媒体、工具编排 | `conversation.py`、`memory.py`、`metrics.py`、`status.py` 已用；`news.py` 为独立排序摘要；`outbox.py` 为独立发送队列；`scheduler.py` 已接入入口生命周期，业务 job 未注册；`agent.py` 是契约 |
+| `core/` | 对话、记忆、调度、outbox、媒体、工具编排 | `conversation.py`、`memory.py`、`metrics.py`、`status.py` 已用；`news.py` 为独立排序摘要；`outbox.py` 为独立发送队列；`scheduler.py` 已接入入口生命周期，早报 job 与 outbox 轮询已注册；`agent.py` 是契约 |
 | `providers/` | LLM、新闻、视觉、embedding | `news.py` 已实现独立抓取；`llm.py` 已实现 JSON 模式/schema/接地/单次修复；私聊 LLM 仍在 `src/llm/client.py` |
 | `storage/` | 连接、PRAGMA、迁移 | `db.py` + migrations 001–003 已实现；正式库仍为 v2 |
 | `jobs/` | 定时任务，全部幂等 | 仅 `contracts.py` |
@@ -259,7 +262,7 @@ src/storage/             db.py + migrations/001_init.sql
 src/llm/                 client.py（当前 LLM）
 src/channels|providers|jobs/   news.py / JsonLLMProvider 已实现独立新闻链路，尚未接管私聊运行
 src/utils/               logger.py、napcat_sync.py
-tests/unit/              237 个离线用例
+tests/unit/              261 个离线用例
 docs/                    DESIGN / DECISIONS / references / spikes
 ```
 
@@ -314,4 +317,4 @@ docs/                    DESIGN / DECISIONS / references / spikes
 
 ## 6. 下一步
 
-M1 已完成；M2 已获 owner 授权，新闻抓取、规范化/去重与排序摘要已具备；独立 outbox 与调度器已实现，调度生命周期已接入；业务 job/QQ 主动发送尚未接入。后续任务、顺序与验收标准见 [`PLAN.md`](PLAN.md)，按 owner 明确指示执行。
+M1 已完成；M2 已获 owner 授权，新闻抓取、规范化/去重与排序摘要已具备；独立 outbox、调度器与早报已接入入口；真实源/LLM dry-run 通过，连续两天 QQ 投递仍待验收。后续任务、顺序与验收标准见 [`PLAN.md`](PLAN.md)，按 owner 明确指示执行。

@@ -47,7 +47,7 @@
 
 命令仅 owner 可用；群聊不响应。
 
-M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度和 outbox 均明确显示“未启用”；下次任务信息待调度实现后接入。
+M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度/outbox 由入口注入只读运行状态回调，按 scheduler.running 和已注册 job 显示是否启用及下次早报上海时间；未注入时明确显示未启用。
 
 ---
 
@@ -180,7 +180,7 @@ migrate(con) -> int                        # schema_version，幂等
 | `daily_metrics` | 留存指标；`UNIQUE(date, user_id)`；`proactive_sent` 只计社交主动，提醒单独计数 |
 
 - M1 每日指标：`MemoryStore` 在消息写入的同一事务中，从保存的 messages 重算上海当日 user/assistant 数并 upsert，只更新消息字段，保留 commands 和其他指标；重复刷新不累加。只刷新触达日期，不批量回填过去日期；system 行、命令及命令回复不计聊天数。`ConversationService` 支持注入时钟，对话成功后按落库时间归日，LLM 失败不计数。
-- M1 命令指标：仅支持 `/help`、`/帮助`、`/clear`、`/status`，其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。复用 schema v2，不新增 migration；每日其他指标业务仍未启用。
+- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。复用 schema v2，不新增 migration；每日其他指标业务仍未启用。
 - `daily_events.source_type` 可取 `message/media/news/memo/reminder`；`source_event_ids` 是 `daily_events.id` 的 JSON 数组，形成 artifact → daily_events → 原始消息/媒体的 provenance 链。
 - `media` 去重按 `(user_id, hash)`：同用户同图复用一行，不同用户不共享；原图过期只删文件，保留 caption/OCR 与 `message_media` 链接；同 hash 再次出现可重新物化文件。
 - v1 的 `media.message_id` 在 migration 006 中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。
@@ -238,9 +238,11 @@ M1 召回验收：
 2. 并发抓源：量子位、arXiv、Google AI Blog；HF 可选；单源失败隔离。
 3. 规范化、去重（URL/标题），时间窗 24–48h。
 4. LLM 排序 + 摘要（JSON：title, summary, why, source, url）。
-5. 选 3–4 条；写 `news_items`。
+5. 当前选恰好 3 条；候选不足 3 条则生成简短诚实兜底，不写虚构新闻；保存到 `news_items`，按 canonical_url upsert。
 6. 生成中文消息（带链接）；写 outbox；发送。
-7. 失败重试；仍失败发简短兜底或跳过。
+7. LLM API/结构化输出失败走简短兜底；编程错误原样抛出。发送失败沿 outbox 重试，复用首次 payload；成功后在同一事务写 sent、社交计数与 news_items.pushed_at。
+8. 候选使用新闻 48 小时、论文 72 小时，排除无时间/未来条目。命令 owner-only；`/news` 与 `/simulate morning` 遵守窗口，不绕过额度。`/simulate morning --dry-run` 全天验证生成，不发 QQ、不写新闻/outbox/job_runs；入口命令收据与计数仍照常写。
+9. `scripts/eval_morning.py` 真实源/LLM 预览仅使用临时库，检查数据库不变并保存报告；不调用 QQ。outbox 数据库操作通过工作线程避免写锁阻塞主循环；网络发送取消仍保留 sending，认领前取消会清理为 failed。
 
 ### 5.4 睡前回顾
 
@@ -264,7 +266,7 @@ M1 召回验收：
 
 ### 5.6 调度与补偿
 
-- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。当前未注册业务 job，`/status` 的业务调度/outbox 仍显示未启用。
+- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；`/status` 从运行状态展示启用情况和下次早报。
 - APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
 - `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
 - 单 owner 任务串行；SQLite 在线程中运行，`BEGIN IMMEDIATE` 原子认领 `(job,run_date)`，存在 running 时不并发；success/skipped 不重跑、failed 可重试。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。硬退出后的 running 恢复仍由可靠性阶段负责。

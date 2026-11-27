@@ -17,8 +17,13 @@ from src.config import config
 from src.llm.client import LLMError, llm_client
 from src.core.conversation import ConversationService, MAX_INPUT_CHARS
 from src.core.memory import DuplicateMessage
+from src.core.metrics import SHANGHAI
 from src.core.status import StatusService
 from src.core.scheduler import SchedulerService
+from src.core.outbox import OutboxService
+from src.core.news_commands import NEWS_COMMANDS, NewsCommands
+from src.jobs.morning import MORNING_WINDOW, MorningNewsJob
+from src.providers.llm import JsonLLMProvider
 from src.storage.db import DEFAULT_DB, connect, migrate
 from src.utils.logger import logger
 from src.utils.napcat_sync import sync_bot_uin
@@ -31,15 +36,25 @@ bot = BotClient()
 conversation_service = None
 status_service = None
 scheduler_service = None
+morning_job = None
+outbox_service = None
+news_commands = None
 conversation_lock = asyncio.Lock()
 
-HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态"
+HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（08:00–09:30）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送"
 
 
 @bot.on_startup()
 async def on_startup():
     if scheduler_service is None:
         raise RuntimeError("scheduler is not initialized")
+    if morning_job is not None:
+        async def scheduled_morning(*, now, dry_run):
+            await morning_job(dry_run=dry_run)
+
+        scheduler_service.add_job('morning_news', MORNING_WINDOW.trigger(), scheduled_morning,
+                                  window=MORNING_WINDOW)
+        scheduler_service.scheduler.add_job(outbox_service.flush, 'interval', seconds=30, id='outbox_flush')
     scheduler_service.start(bot)
 
 
@@ -68,10 +83,17 @@ async def on_private(event: PrivateMessageEvent):
         async with conversation_lock:
             if conversation_service is None:
                 raise RuntimeError("conversation storage is not initialized")
-            if message in {"/help", "/帮助", "/status", "/clear"}:
+            if message in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS:
                 if message == "/status" and status_service is None:
                     raise RuntimeError("status storage is not initialized")
                 if not conversation_service.apply_command(user_id, message, channel_message_id):
+                    return
+                if message in NEWS_COMMANDS:
+                    if news_commands is None:
+                        raise RuntimeError("news commands are not initialized")
+                    reply = await news_commands.execute(message)
+                    if reply is not None:
+                        await event.api.send_private_plain_text(user_id, reply)
                     return
                 if message in {"/help", "/帮助"}:
                     reply = HELP_TEXT
@@ -96,7 +118,9 @@ async def on_private(event: PrivateMessageEvent):
             await event.api.send_private_plain_text(user_id, reply)
 
     except Exception as e:
-        print(f"[私聊处理出错] {user_id}: {e}")
+        print(f"[私聊处理出错] {user_id}: {type(e).__name__}")
+        if message == "/simulate morning --dry-run":
+            raise
         try:
             await event.api.send_private_plain_text(
                 user_id, "抱歉，我好像出了点小问题...稍后再试试吧"
@@ -112,6 +136,24 @@ async def on_group(event: GroupMessageEvent):
     print(f"[收到群聊] 群{event.group_id} - 用户{event.user_id} message_len={len(message)}")
 
 
+async def send_proactive(user_id: str, text: str):
+    if not config.is_owner(user_id):
+        raise ValueError("proactive recipient must be owner")
+    await bot.api.qq.send_private_plain_text(user_id, text)
+
+def scheduled_status() -> str:
+    if scheduler_service is None or not scheduler_service.scheduler.running:
+        return "业务调度：未启用\noutbox：未启用"
+    morning = scheduler_service.scheduler.get_job('morning_news')
+    worker = scheduler_service.scheduler.get_job('outbox_flush')
+    lines = [f"业务调度：{'已启用' if morning else '未启用'}",
+             f"outbox：{'已启用' if worker else '未启用'}"]
+    if morning is not None and morning.next_run_time is not None:
+        lines.append('下次早报：' + morning.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
+                     + '（Asia/Shanghai）')
+    return '\n'.join(lines)
+
+
 if __name__ == "__main__":
     con = connect(DEFAULT_DB)
     try:
@@ -119,8 +161,12 @@ if __name__ == "__main__":
     finally:
         con.close()
     conversation_service = ConversationService(DEFAULT_DB, llm_client, config.conversation.max_history_turns)
-    status_service = StatusService(DEFAULT_DB)
+    status_service = StatusService(DEFAULT_DB, runtime_status=scheduled_status)
     scheduler_service = SchedulerService(DEFAULT_DB)
+    outbox_service = OutboxService(DEFAULT_DB, send_proactive, policy=config.outbox)
+    morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq,
+                                 JsonLLMProvider(llm_client.client.with_options(timeout=30), config.openai.model), outbox_service)
+    news_commands = NewsCommands(scheduler_service, morning_job)
     print("=" * 60)
     print("🤖 赛博助手启动中...")
     print("=" * 60)

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import dataclass
@@ -165,6 +166,9 @@ class OutboxService:
             )
             if updated.rowcount != 1:
                 raise RuntimeError('outbox claim changed before delivery acknowledgement')
+            if row['kind'] == 'morning_news':
+                for news_id in json.loads(row['payload']).get('news_ids', []):
+                    con.execute('UPDATE news_items SET pushed_at=? WHERE id=?', (utc_text(now), news_id))
             if row['kind'] in SOCIAL_KINDS:
                 day, _, _ = day_window(now)
                 con.execute(
@@ -173,33 +177,51 @@ class OutboxService:
                     (day, row['user_id']),
                 )
 
+    def _ready_ids(self) -> list[int]:
+        with closing(connect(self.db_path)) as con:
+            return [row[0] for row in con.execute(
+                "SELECT id FROM outbox WHERE status IN ('pending','failed') AND attempts<? ORDER BY due_at,id",
+                (MAX_ATTEMPTS,),
+            )]
+
+    def _failed(self, item_id: int, error: str) -> None:
+        with closing(connect(self.db_path)) as con, con:
+            con.execute(
+                "UPDATE outbox SET status='failed',last_error=? WHERE id=? AND status='sending'",
+                (error, item_id),
+            )
+
     async def flush(self, now: datetime | None = None, dry_run: bool = False) -> int:
         current = now if now is not None else self.clock()
         utc_text(current)
         if dry_run:
             return 0
-        with closing(connect(self.db_path)) as con:
-            ids = [row[0] for row in con.execute(
-                "SELECT id FROM outbox WHERE status IN ('pending','failed') AND attempts<? ORDER BY due_at,id",
-                (MAX_ATTEMPTS,),
-            )]
+        ids = await asyncio.to_thread(self._ready_ids)
         sent = 0
         for item_id in ids:
             current = now if now is not None else self.clock()
             utc_text(current)
-            row = self._claim(item_id, current)
+            claim = asyncio.create_task(asyncio.to_thread(self._claim, item_id, current))
+            try:
+                row = await asyncio.shield(claim)
+            except asyncio.CancelledError:
+                # A claim can commit after cancellation, but no remote send has started yet.
+                if await claim is not None:
+                    await asyncio.to_thread(self._failed, item_id, 'CancelledError')
+                raise
             if row is None:
                 continue
             try:
                 await self.send_text(row['qq'], json.loads(row['payload'])['text'])
             except Exception as exc:
-                with closing(connect(self.db_path)) as con, con:
-                    con.execute(
-                        "UPDATE outbox SET status='failed',last_error=? WHERE id=? AND status='sending'",
-                        (type(exc).__name__, item_id),
-                    )
+                await asyncio.to_thread(self._failed, item_id, type(exc).__name__)
                 raise
-            # Cancelled or interrupted sends remain claimed: the remote result is unknown.
-            self._sent(row, now if now is not None else self.clock())
+            # Cancelled network sends remain claimed because their remote result is unknown.
+            completion = asyncio.create_task(asyncio.to_thread(self._sent, row, now if now is not None else self.clock()))
+            try:
+                await asyncio.shield(completion)
+            except asyncio.CancelledError:
+                await completion
+                raise
             sent += 1
         return sent

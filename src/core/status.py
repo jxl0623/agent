@@ -30,9 +30,10 @@ class StatusSnapshot:
 
 
 class StatusService:
-    def __init__(self, db_path: Path, clock: Callable[[], datetime] = _now):
+    def __init__(self, db_path: Path, clock: Callable[[], datetime] = _now, *, runtime_status: Callable[[], str] | None = None):
         self.db_path = Path(db_path)
         self.clock = clock
+        self.runtime_status = runtime_status
 
     def snapshot(self, user_id: str) -> StatusSnapshot:
         now = self.clock()
@@ -64,6 +65,7 @@ class StatusService:
         status = self.snapshot(user_id)
         last = (status.last_conversation_at.astimezone(SHANGHAI).strftime("%Y-%m-%d %H:%M:%S")
                 + "（Asia/Shanghai）") if status.last_conversation_at else "暂无"
+        runtime = self.runtime_status() if self.runtime_status else "业务调度：未启用\noutbox：未启用"
         return (
             "🤖 运行状态\n"
             f"消息总数：{status.total_messages}（本地保存，含清空前历史）\n"
@@ -71,6 +73,5 @@ class StatusService:
             f"今日（{status.local_date}，Asia/Shanghai）：用户 {status.today_user_messages} 条，"
             f"助手 {status.today_bot_messages} 条\n"
             f"今日命令计数：{status.today_commands}\n"
-            "业务调度：未启用\n"
-            "outbox：未启用"
+            f"{runtime}"
         )

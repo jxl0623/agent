@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from src.core.memory import DuplicateMessage, MemoryStore
+from src.core.news_commands import NEWS_COMMANDS
 from src.core.metrics import MetricsStore, utc_text
 from src.storage.db import connect
 
@@ -115,7 +116,7 @@ class ConversationService:
         self, user_id: str, command: str, channel_message_id: str, channel: str = "qq",
     ) -> bool:
         """Count one supported command; /clear and its receipt commit together."""
-        if command not in {"/help", "/帮助", "/status", "/clear"}:
+        if command not in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS:
             raise ValueError("unsupported command")
         user_id = str(user_id).strip()
         channel = str(channel).strip()
