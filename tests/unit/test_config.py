@@ -57,3 +57,21 @@ def test_outbox_invalid_env_fails_fast(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(ValueError):
         Config()
+
+
+def test_reading_enabled_defaults_true(monkeypatch):
+    monkeypatch.delenv('READING_ENABLED', raising=False)
+    assert Config().reading_enabled is True
+
+
+@pytest.mark.parametrize('value,expected', [('true', True), ('false', False), ('1', True), ('0', False)])
+def test_reading_switch_from_env(monkeypatch, value, expected):
+    monkeypatch.setenv('READING_ENABLED', value)
+    assert Config().reading_enabled is expected
+
+
+@pytest.mark.parametrize('value', ['maybe', ''])
+def test_invalid_reading_switch_fails_fast(monkeypatch, value):
+    monkeypatch.setenv('READING_ENABLED', value)
+    with pytest.raises(ValueError):
+        Config()

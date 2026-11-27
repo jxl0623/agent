@@ -184,7 +184,7 @@ migrate(con) -> int                        # schema_version，幂等
 - M2-7：`MemoryStore.record_event(...)` 保持 §3 接口，要求 UTC aware `occurred_at`；内部 `EventStore` 复用调用方事务，`for_date(user_id, day)` 按上海日期、用户查询。默认去重键为 `source_type:source_id:type`；无 source_id 必须显式传键，重复写保留首次内容并返回原 id。
 - migration 004 只新增 `daily_events.ts/dedupe_key`、唯一索引和 `knowledge_notes.source_type/source_id`；旧行未知时间、去重键与来源保持 NULL，不推测回填。所有新增事件由记录接口写入时间与非空键；本阶段不新增知识、备忘或媒体业务入口，也不追算历史事件。
 - 成功早报的每条新闻在 outbox sent、pushed_at、指标的同一事务记录事件，以 `outbox:{id}:news:{news_id}` 去重，允许同一新闻在不同自然日被真实分享。发送失败、过窗、dry-run 和无新闻兜底不记录新闻事件；远端已发送但本地事务失败保留 sending，不擅自重发。
-- `daily_events.source_type` 可取 `message/media/news/memo/reminder`；`source_event_ids` 是 `daily_events.id` 的 JSON 数组，形成 artifact → daily_events → 原始消息/媒体的 provenance 链。
+- `daily_events.source_type` 可取 `message/media/news/memo/reminder/knowledge`；`source_event_ids` 是 `daily_events.id` 的 JSON 数组，形成 artifact → daily_events → 原始消息/媒体的 provenance 链。
 - `media` 去重按 `(user_id, hash)`：同用户同图复用一行，不同用户不共享；原图过期只删文件，保留 caption/OCR 与 `message_media` 链接；同 hash 再次出现可重新物化文件。
 - v1 的 `media.message_id` 在 migration 006 中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。
 - `memos` 目标只存备忘文本；提醒发送只由 `reminders` 驱动。v1 的 `memos.due_at/status` 在 migration 中标记 deprecated，不再写入/读取。
@@ -280,7 +280,7 @@ M1 召回验收：
 
 ### 5.6 调度与补偿
 
-- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 开发版增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。运行实例仍固定于 `130aed9`，未部署 M2-7～M2-9。
+- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 开发版增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。运行实例仍固定于 `130aed9`，M2-10 开发版增加可关闭的 21:00 阅读任务及下次阅读状态；共享原有 outbox 轮询，不增加发送器。未部署 M2-7～M2-10。
 - APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
 - `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
 - 单 owner 任务串行；SQLite 在线程中运行，`BEGIN IMMEDIATE` 原子认领 `(job,run_date)`，存在 running 时不并发；success/skipped 不重跑、failed 可重试。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。硬退出后的 running 恢复仍由可靠性阶段负责。
@@ -303,6 +303,16 @@ M1 召回验收：
 6. 写操作落库：`memo_create` 写 `memos`；`reminder_create` 写 `reminders`（`status`/`idem_key`）并由 outbox 触发；note 写 `knowledge_notes` 并带 `source_type/source_id`；工具动作进入 `daily_events`。v1 不含 shell/文件写。
 7. 工具失败/超时：回传错误，让模型解释或降级。
 
+### 5.8 每日阅读与兴趣选择 v0（M2-10）
+
+- 仅在隔离开发版实现，未部署。`READING_ENABLED` 默认 true、使用现有配置 bool 校验；false 时不注册 21:00 Cron，直接调用（含 dry-run）也不访问库/网络/模型。不增加 QQ 命令、发送、依赖或迁移。
+- 21:00 上海时间运行内部 `ReadingJob`，复用新闻三源 `fetch_all`，仅阅读 RSS/Atom 标题与提要，不抓取正文、不声称读过全文。新闻 48 小时、论文 72 小时内且非未来/有时间/非空提要才入选；无合格材料不调用模型、不写假笔记。全源失败直接抛错；部分源失败使用现有抓取器返回的成功材料。无材料正常结束后当日不自动重跑。
+- 兴趣只读 owner 的 `interests.topic`；无已有兴趣时使用明确的初始选项 AI研究/Agent/模型能力/实际应用，而非推断用户兴趣。提示模型从给定 topic 与 URL 中选一条并输出中文笔记；代码校验笔记为 20–600 字符、逐字源提要引文不超过 200 字符，以及 topic/URL/引文及笔记中 `「引文」`，不单独检测中文语种，非法输出仅修复一次，仍失败原样抛出，不拼接降级笔记。
+- 同一写事务保存来源 news 行（canonical_url 冲突不覆盖早报摘要/score/pushed_at）、`knowledge_notes`、`type=reading` 事件及兴趣 `last_explored`。知识 raw 保存完整候选 JSON 快照，summary 为阅读笔记，来源为 `news`/news_id；事件来源为 `knowledge`/note_id，形成事件 → 知识笔记/源快照 → 新闻的来源链。现有 curiosity/proficiency 不修改，新兴趣不虚构评分。
+- 每日去重键 `reading:YYYY-MM-DD` 复用 `(user_id,dedupe_key)` 唯一索引；`BEGIN IMMEDIATE` 内复查，跨重启/并发最多一条笔记和一条 reading 事件，重跑返回首次内容。并发可能重复调用模型但不会重复落库。不同 owner、不同上海日期独立；同一材料可在不同日期重新阅读。
+- 读取时钟固定本次归属日期，生成跨午夜仍归开始当天。day 由 Shanghai 转换，事件 ts 存 UTC；直接调用可注入 now，不限制手动调用时段。dry-run 可重新抓取/生成，但零写库、不发送，也不覆盖已有笔记。
+- `write_daily_artifacts` 必须引用输入中的所有 reading 事件，日总结/日记的 evidence、引文及来源 ID 一并校验；模型遗漏阅读时拒绝落库。正常调度阅读先于夜间写作；已生成日记不会因之后手动阅读自动重写，需显式 regenerate。
+- 测试使用明确标注的本地协议材料与临时 SQLite；未调用真实源/LLM/QQ。来源 ID/逐字引文检查不等于自由叙事全文事实一致性证明，真实模型笔记与日记仍需抽检。
 ---
 
 ## 6. 人格与提示词

@@ -65,6 +65,8 @@ class Config:
             reminder_grace_minutes=int(os.getenv('REMINDER_GRACE_MINUTES', '30')),
         )
 
+        self.reading_enabled = TypeAdapter(bool).validate_python(os.getenv('READING_ENABLED', 'true'))
+
         # 唯一 owner：非 owner 私聊不触发 LLM
         self.owner_qq = os.getenv('OWNER_QQ', '').strip()
 

@@ -27,6 +27,7 @@ from src.core.news_commands import NEWS_COMMANDS, NewsCommands
 from src.jobs.morning import MORNING_WINDOW, MorningNewsJob
 from src.jobs.bedtime import BEDTIME_WINDOW, BedtimeReviewJob
 from src.jobs.daily_writing import DailyWritingJob
+from src.jobs.reading import ReadingJob
 from src.providers.llm import JsonLLMProvider
 from src.storage.db import DEFAULT_DB, connect, migrate
 from src.utils.logger import logger
@@ -43,6 +44,7 @@ scheduler_service = None
 morning_job = None
 bedtime_job = None
 daily_writing_job = None
+reading_job = None
 outbox_service = None
 news_commands = None
 conversation_lock = asyncio.Lock()
@@ -68,6 +70,8 @@ async def on_startup():
                                   window=BEDTIME_WINDOW)
     if morning_job is not None or bedtime_job is not None:
         scheduler_service.scheduler.add_job(outbox_service.flush, 'interval', seconds=30, id='outbox_flush')
+    if reading_job is not None and reading_job.enabled:
+        scheduler_service.add_job('daily_reading', CronTrigger(hour=21, minute=0, timezone=SHANGHAI), reading_job)
     if daily_writing_job is not None:
         scheduler_service.add_job('daily_writing', CronTrigger(hour=23, minute=30, timezone=SHANGHAI),
                                   daily_writing_job)
@@ -163,14 +167,18 @@ def scheduled_status() -> str:
     morning = scheduler_service.scheduler.get_job('morning_news')
     bedtime = scheduler_service.scheduler.get_job('bedtime_review')
     writing = scheduler_service.scheduler.get_job('daily_writing')
+    reading = scheduler_service.scheduler.get_job('daily_reading')
     worker = scheduler_service.scheduler.get_job('outbox_flush')
-    lines = [f"业务调度：{'已启用' if morning or bedtime or writing else '未启用'}",
+    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading else '未启用'}",
              f"outbox：{'已启用' if worker else '未启用'}"]
     if morning is not None and morning.next_run_time is not None:
         lines.append('下次早报：' + morning.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
                      + '（Asia/Shanghai）')
     if bedtime is not None and bedtime.next_run_time is not None:
         lines.append('下次回顾：' + bedtime.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
+                     + '（Asia/Shanghai）')
+    if reading is not None and reading.next_run_time is not None:
+        lines.append('下次阅读：' + reading.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
                      + '（Asia/Shanghai）')
     if writing is not None and writing.next_run_time is not None:
         lines.append('下次日记/日总结：' + writing.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
@@ -191,6 +199,7 @@ if __name__ == "__main__":
     json_llm = JsonLLMProvider(llm_client.client.with_options(timeout=30), config.openai.model)
     morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
     bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
+    reading_job = ReadingJob(DEFAULT_DB, config.owner_qq, json_llm, enabled=config.reading_enabled)
     daily_writing_job = DailyWritingJob(DEFAULT_DB, config.owner_qq, json_llm)
     news_commands = NewsCommands(scheduler_service, morning_job)
     print("=" * 60)
