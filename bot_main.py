@@ -23,6 +23,7 @@ from src.core.scheduler import SchedulerService
 from src.core.outbox import OutboxService
 from src.core.news_commands import NEWS_COMMANDS, NewsCommands
 from src.jobs.morning import MORNING_WINDOW, MorningNewsJob
+from src.jobs.bedtime import BEDTIME_WINDOW, BedtimeReviewJob
 from src.providers.llm import JsonLLMProvider
 from src.storage.db import DEFAULT_DB, connect, migrate
 from src.utils.logger import logger
@@ -37,6 +38,7 @@ conversation_service = None
 status_service = None
 scheduler_service = None
 morning_job = None
+bedtime_job = None
 outbox_service = None
 news_commands = None
 conversation_lock = asyncio.Lock()
@@ -54,6 +56,13 @@ async def on_startup():
 
         scheduler_service.add_job('morning_news', MORNING_WINDOW.trigger(), scheduled_morning,
                                   window=MORNING_WINDOW)
+    if bedtime_job is not None:
+        async def scheduled_bedtime(*, now, dry_run):
+            await bedtime_job(dry_run=dry_run)
+
+        scheduler_service.add_job('bedtime_review', BEDTIME_WINDOW.trigger(), scheduled_bedtime,
+                                  window=BEDTIME_WINDOW)
+    if morning_job is not None or bedtime_job is not None:
         scheduler_service.scheduler.add_job(outbox_service.flush, 'interval', seconds=30, id='outbox_flush')
     scheduler_service.start(bot)
 
@@ -145,11 +154,15 @@ def scheduled_status() -> str:
     if scheduler_service is None or not scheduler_service.scheduler.running:
         return "业务调度：未启用\noutbox：未启用"
     morning = scheduler_service.scheduler.get_job('morning_news')
+    bedtime = scheduler_service.scheduler.get_job('bedtime_review')
     worker = scheduler_service.scheduler.get_job('outbox_flush')
-    lines = [f"业务调度：{'已启用' if morning else '未启用'}",
+    lines = [f"业务调度：{'已启用' if morning or bedtime else '未启用'}",
              f"outbox：{'已启用' if worker else '未启用'}"]
     if morning is not None and morning.next_run_time is not None:
         lines.append('下次早报：' + morning.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
+                     + '（Asia/Shanghai）')
+    if bedtime is not None and bedtime.next_run_time is not None:
+        lines.append('下次回顾：' + bedtime.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
                      + '（Asia/Shanghai）')
     return '\n'.join(lines)
 
@@ -164,8 +177,9 @@ if __name__ == "__main__":
     status_service = StatusService(DEFAULT_DB, runtime_status=scheduled_status)
     scheduler_service = SchedulerService(DEFAULT_DB)
     outbox_service = OutboxService(DEFAULT_DB, send_proactive, policy=config.outbox)
-    morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq,
-                                 JsonLLMProvider(llm_client.client.with_options(timeout=30), config.openai.model), outbox_service)
+    json_llm = JsonLLMProvider(llm_client.client.with_options(timeout=30), config.openai.model)
+    morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
+    bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
     news_commands = NewsCommands(scheduler_service, morning_job)
     print("=" * 60)
     print("🤖 赛博助手启动中...")

@@ -47,7 +47,7 @@
 
 命令仅 owner 可用；群聊不响应。
 
-M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度/outbox 由入口注入只读运行状态回调，按 scheduler.running 和已注册 job 显示是否启用及下次早报上海时间；未注入时明确显示未启用。
+M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度/outbox 由入口注入只读运行状态回调，按 scheduler.running 和已注册 job 显示是否启用及下次早报/回顾上海时间（回顾仅隔离开发版）；未注入时明确显示未启用。
 
 ---
 
@@ -249,11 +249,12 @@ M1 召回验收：
 
 ### 5.4 睡前回顾
 
-1. 22:00–23:30 触发。
-2. 汇总当日：消息、知识笔记、新闻、备忘、机器人自己的阅读。
-3. LLM 生成：2–3 条 highlight + 1–2 个回忆问题 + 情绪 check-in。
-4. 写 outbox 发送。
-5. 用户回复则存储；不强制。
+1. M2-8 在隔离分支实现，未部署。上海时间 22:00–23:30 闭区间随机触发；入口与早报共用一个每 30 秒 outbox 轮询，`/status` 展示下次回顾时间。
+2. 只读取 owner 上海当日 `daily_events`，排除 `ts IS NULL` 的历史未知时间和晚于当前时刻的记录；已有消息/新闻自动记录，其他来源复用事件接口，不虚构未接入的数据。少于两条有效事件不调用模型、不入 outbox；调度本次正常结束，当日不自动重跑。
+3. 模型只返回 2–3 个不同的 `highlight_event_ids` 和其中 1–2 个不同的 `question_event_ids`；严格 schema 与来源集合校验，不接受自由生成的经历/摘要。问题必须关联已选事件；不合法输出最多修复一次，仍失败或上游错误原样抛出，不生成兜底回顾。
+4. highlight 正文逐行引用事件原文并标明来源类型；每个选定提问事件附固定的感受/收获问题，末尾邀请分享心情、不强制回复。新闻等外部材料保持引用，不改写成用户亲身经历。回复沿现有对话路径存储。
+5. outbox kind=`bedtime_review`，`idem_key` 为上海日期，payload 含 `text/source_event_ids`；同日重试复用首次 payload、不重新生成。发送仍遵守 owner gate、社交额度/间隔和窗口，生成后以新鲜时钟复查，过窗不发送；发送失败按 outbox 最多三次尝试。
+6. 直接调用 job 的 dry-run 可全天预览，仅查询事件并调用模型，不写库、不发送；本阶段不增加 QQ 命令、依赖或迁移。测试使用临时 SQLite 和本地协议服务，不代表真实 LLM/QQ 验收。
 
 ### 5.5 夜间反思
 
@@ -269,7 +270,7 @@ M1 召回验收：
 
 ### 5.6 调度与补偿
 
-- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；`/status` 从运行状态展示启用情况和下次早报。
+- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。运行实例仍固定于 `130aed9`，未部署 M2-7/M2-8。
 - APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
 - `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
 - 单 owner 任务串行；SQLite 在线程中运行，`BEGIN IMMEDIATE` 原子认领 `(job,run_date)`，存在 running 时不并发；success/skipped 不重跑、failed 可重试。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。硬退出后的 running 恢复仍由可靠性阶段负责。
