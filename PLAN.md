@@ -8,7 +8,7 @@
 | 版本 | v2.0 |
 | 更新 | 2026-11-27 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 已实现；连续 2 天真实 QQ 投递待验收** |
+| 当前第一优先 | **M2-6 真机验收中；M2-7 已在隔离分支实现** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -25,7 +25,7 @@
 
 ## 0. 当前里程碑目标
 
-**M1 已完成；owner 已明确授权进入 M2，一次只做一个任务。** M1-12 入站消息幂等已完成；M1-6/7 的 10 问关键词证据召回验收已完成（受控样本库 10/10，正式库只读快照 1/10；正式库缺完整样本且受 `/clear` 边界约束，两者分别报告，不代表 LLM 最终回答准确率）。M1-8 owner-only `/status` 已通过真机验证；M1-9 `daily_metrics` 离线验收通过，真机已观察到命令计数为 1，成功对话后的消息计数待验证（2026-11-25 普通消息遇到上游 503 并触发兜底）；M1-10 清理死代码与文档指针已完成；M1-11 已获 owner 批准并提交为 `2101d0c`（未推送）。M2-1 新闻源适配器、M2-2 新闻规范化与去重、M2-3 新闻排序与中文摘要、M2-4 outbox、M2-5 调度器已完成；M2-1～M2-5 已提交为 `870058e`（未推送）；M2-6 代码和离线验收完成，2026-11-26 真实源/LLM dry-run 生成 3 条且临时库不变。连续 2 天真实 QQ 投递尚未验证，M2-6 保持 `[~]`，不提前进入 M2-7。
+**M1 已完成；owner 已明确授权进入 M2，一次只做一个任务。** M1-12 入站消息幂等已完成；M1-6/7 的 10 问关键词证据召回验收已完成（受控样本库 10/10，正式库只读快照 1/10；正式库缺完整样本且受 `/clear` 边界约束，两者分别报告，不代表 LLM 最终回答准确率）。M1-8 owner-only `/status` 已通过真机验证；M1-9 `daily_metrics` 离线验收通过，真机已观察到命令计数为 1，成功对话后的消息计数待验证（2026-11-25 普通消息遇到上游 503 并触发兜底）；M1-10 清理死代码与文档指针已完成；M1-11 已获 owner 批准并提交为 `2101d0c`（未推送）。M2-1 新闻源适配器、M2-2 新闻规范化与去重、M2-3 新闻排序与中文摘要、M2-4 outbox、M2-5 调度器已完成；M2-1～M2-5 已提交为 `870058e`（未推送）；M2-6 代码和离线验收完成，2026-11-26 真实源/LLM dry-run 生成 3 条且临时库不变。连续 2 天真实 QQ 投递尚未验证，M2-6 保持 `[~]`。owner 于 2026-11-27 要求验收期间继续开发；运行实例固定在 `130aed9`，M2-7 在 `codex/m2-7-events` / `D:\agent\temp\m2-7-events` 隔离实现，仅用临时库测试，不部署、不重启现有实例。
 
 ---
 
@@ -66,7 +66,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2-4 | `outbox`：表/迁移（status、attempts）、enqueue/flush、kind-specific 幂等键、社交额度/间隔、提醒例外 | M0-1、M1-3 | 社交类重复 flush 只发一次；不同 `reminder_id` 同日可发且不受 90 分钟间隔；安静时段社交不发、提醒发（关闭时顺延 08:00）；`sent` 才计额度；`missed/skipped/cancelled` 不重发；job_runs 与 outbox 状态分离；单测通过 | `[x]` 2026-11-25（新增 56 项；全量 206 passed；临时库 v1/v2→v3、备份/回滚及本地 HTTP 发送验证通过；尚未接入 QQ） |
 | M2-5 | `scheduler`：APScheduler `AsyncIOScheduler` 在 `on_startup` 启动；窗口/jitter；可注入时钟 | M0-1、M2-4 | 测试 job 按计划触发；import 时不启动；窗口边界测试通过 | `[x]` 2026-11-26（新增 31 项；全量 237 passed；真实 APScheduler 触发、窗口/jitter、job_runs 幂等/取消及离线 BotClient 生命周期通过；尚无业务 job） |
 | M2-6 | 早报 job + `/news` + `/simulate morning` + dry-run | M2-3、M2-4、M2-5 | 连续 2 天 3–4 条中文带链接；同一 `run_date` 重复触发只发一次；失败兜底；dry-run 不发 QQ | `[~]` 2026-11-26：实现/离线验收完成（新增 24 项，全量 261 passed；模拟连续两天各 3 条、重投递/失败/窗口/dry-run 验证）；真实源/LLM 一次 dry-run 3 条且零写库。连续两天真实 QQ 发送仍待 owner 验收 |
-| M2-7 | `daily_events` 汇总：消息、知识、新闻、备忘、媒体；migration 加 `ts/dedupe_key` + `UNIQUE(user_id,dedupe_key)`；`knowledge_notes` 加 `source_type/source_id` | M1-12、M2-1 | `record_event(occurred_at)` 写 UTC `ts` + 本地 `date`；重复 event 只 1 行；当天可查；知识来源可追溯；测试通过 | `[ ]` |
+| M2-7 | `daily_events` 汇总：消息、知识、新闻、备忘、媒体；migration 加 `ts/dedupe_key` + `UNIQUE(user_id,dedupe_key)`；`knowledge_notes` 加 `source_type/source_id` | M1-12、M2-1 | `record_event(occurred_at)` 写 UTC `ts` + 本地 `date`；重复 event 只 1 行；当天可查；知识来源可追溯；测试通过 | `[x]` 2026-11-27：隔离分支实现，新增 23 项、全量 284 passed；v1/v2/v3→v4、备份/回滚/并发幂等通过。消息与成功发送新闻自动记事件；知识/备忘/媒体复用记录接口，未新增业务入口；未部署正式实例 |
 | M2-8 | 睡前回顾 job：22:00–23:30 汇总日事件 → outbox | M2-7、M2-4 | 引用 ≥2 条真实事件；问 1–2 个问题；不编造；owner-only | `[ ]` |
 | M2-9 | 日记 + 日总结 job：第一人称 200–400 字；`daily_summaries` + `diaries` 加 `UNIQUE(user_id,date)` + `source_event_ids` | M2-8 | 字数/第一人称/事件依据测试；`source_event_ids` 非空且指向当天 events；重复运行不产生第二行；无事件不写虚构 | `[ ]` |
 | M2-10 | 轻量数字生活：每日阅读笔记/兴趣选择 v0 | M2-1 | 每天 1 条笔记；进入日记；可配置关闭 | `[ ]` |

@@ -6,6 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
+from src.core.events import EventStore
 from src.core.metrics import MetricsStore
 
 
@@ -66,6 +67,10 @@ class MemoryStore:
         )
         if role in {"user", "assistant"}:
             MetricsStore(self.con).refresh_messages(user_id, datetime.fromisoformat(timestamp))
+        if role == 'user':
+            EventStore(self.con).record_event(
+                user_id, 'message', content, datetime.fromisoformat(timestamp), 'message', cursor.lastrowid,
+            )
         return cursor.lastrowid
 
     def _duplicate(self, channel: str, channel_message_id: str) -> DuplicateMessage:
@@ -154,6 +159,16 @@ class MemoryStore:
                     raise self._duplicate(channel, normalized) from exc
                 raise
         return user_message_id, assistant_message_id
+
+    def record_event(self, user_id: str, type: str, content: str, occurred_at: datetime,
+                     source_type: str, source_id: int | None, importance: float = 0.5,
+                     dedupe_key: str | None = None) -> int:
+        if self.con.in_transaction:
+            raise RuntimeError('record_event requires a connection without an active transaction')
+        with self.con:
+            return EventStore(self.con).record_event(
+                user_id, type, content, occurred_at, source_type, source_id, importance, dedupe_key,
+            )
 
     def recent(self, user_id: str, limit: int, after_id: int = 0) -> list[Message]:
         self._validate_limit(limit)

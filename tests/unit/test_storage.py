@@ -21,7 +21,7 @@ def test_migration_is_repeatable_and_persistent(tmp_path):
         assert migrate(con) == LATEST_VERSION
         names = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert TABLES <= names
-        assert [row[0] for row in con.execute("SELECT version FROM schema_version ORDER BY version")] == [1, 2, 3]
+        assert [row[0] for row in con.execute("SELECT version FROM schema_version ORDER BY version")] == list(range(1, LATEST_VERSION + 1))
         columns = {row[1] for row in con.execute("PRAGMA table_info(messages)")}
         assert "channel_message_id" in columns
         assert con.execute(
@@ -90,7 +90,7 @@ def test_migration_rejects_uncommitted_work_and_unknown_version(tmp_path):
         with pytest.raises(RuntimeError, match="transaction"):
             migrate(con)
         con.rollback()
-        con.execute("INSERT INTO schema_version(version, applied_at) VALUES (4, 't')")
+        con.execute("INSERT INTO schema_version(version, applied_at) VALUES (?, 't')", (LATEST_VERSION + 1,))
         con.commit()
         with pytest.raises(RuntimeError, match="version"):
             migrate(con)
@@ -130,7 +130,7 @@ def test_v1_database_is_backed_up_and_migrated(tmp_path):
         columns = {row[1] for row in reopened.execute("PRAGMA table_info(messages)")}
         assert "channel_message_id" in columns
         assert reopened.execute("SELECT channel_message_id FROM messages WHERE content='old'").fetchone()[0] is None
-        assert [row[0] for row in reopened.execute("SELECT version FROM schema_version ORDER BY version")] == [1, 2, 3]
+        assert [row[0] for row in reopened.execute("SELECT version FROM schema_version ORDER BY version")] == list(range(1, LATEST_VERSION + 1))
     finally:
         reopened.close()
 
@@ -190,12 +190,12 @@ def test_outbox_upgrade_preserves_rows_and_backs_up_original_schema(tmp_path, ve
         )
         con.commit()
         before = dict(con.execute('SELECT * FROM outbox').fetchone())
-        assert migrate(con) == 3
+        assert migrate(con) == LATEST_VERSION
         after = dict(con.execute('SELECT * FROM outbox').fetchone())
         assert after.pop('attempts') == 0
         assert after.pop('last_error') is None
         assert after == before
-        assert migrate(con) == 3
+        assert migrate(con) == LATEST_VERSION
     finally:
         con.close()
     backups = list(tmp_path.glob('upgrade.db.*.bak'))

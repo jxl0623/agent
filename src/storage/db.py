@@ -12,6 +12,7 @@ MIGRATIONS = {
     1: Path(__file__).parent / "migrations" / "001_init.sql",
     2: Path(__file__).parent / "migrations" / "002_messages_idempotency.sql",
     3: Path(__file__).parent / "migrations" / "003_outbox_delivery.sql",
+    4: Path(__file__).parent / "migrations" / "004_daily_events.sql",
 }
 LATEST_VERSION = max(MIGRATIONS)
 

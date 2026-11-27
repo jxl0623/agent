@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import sqlite3
 
+from src.core.events import EventStore
 from src.core.metrics import SHANGHAI, day_window, utc_text
 from src.storage.db import connect
 
@@ -168,7 +169,15 @@ class OutboxService:
                 raise RuntimeError('outbox claim changed before delivery acknowledgement')
             if row['kind'] == 'morning_news':
                 for news_id in json.loads(row['payload']).get('news_ids', []):
-                    con.execute('UPDATE news_items SET pushed_at=? WHERE id=?', (utc_text(now), news_id))
+                    news = con.execute('UPDATE news_items SET pushed_at=? WHERE id=? RETURNING title,summary',
+                                       (utc_text(now), news_id)).fetchone()
+                    if news is None:
+                        raise ValueError('morning news source does not exist')
+                    EventStore(con).record_event(
+                        row['qq'], 'news', news['title'] + '\n' + news['summary'],
+                        now.astimezone(timezone.utc), 'news', news_id,
+                        dedupe_key=f"outbox:{row['id']}:news:{news_id}",
+                    )
             if row['kind'] in SOCIAL_KINDS:
                 day, _, _ = day_window(now)
                 con.execute(

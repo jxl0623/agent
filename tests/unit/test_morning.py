@@ -105,6 +105,10 @@ def test_two_injected_days_produce_three_linked_items_and_restart_dedup(tmp_path
                 assert delivery['user_id'] == 'owner'
                 assert delivery['text'].count('https://example.org/local-news/') == 3
                 assert '推荐理由' in delivery['text']
+            recorded = rows(box.db_path, 'daily_events')
+            assert len(recorded) == 6
+            assert {row['date'] for row in recorded} == {'2026-11-25', '2026-11-26'}
+            assert all(row['source_type'] == 'news' for row in recorded)
             saved = rows(box.db_path, 'news_items')
             assert len(saved) == 3
             assert all('本地协议验收用的中文摘要' in item['summary'] for item in saved)
@@ -151,6 +155,7 @@ def test_expected_source_or_model_failure_sends_honest_fallback_once(tmp_path, m
             assert len(received) == 1
             assert len(requests) == (mode == 'model_unavailable')
             assert rows(box.db_path, 'news_items') == []
+            assert rows(box.db_path, 'daily_events') == []
             assert rows(box.db_path, 'outbox')[0]['status'] == 'sent'
 
     asyncio.run(run())
@@ -164,6 +169,7 @@ def test_send_failure_retry_reuses_saved_payload_without_regenerating(tmp_path, 
                 await scheduler.run_job('morning_news', job, NOW.date(), now=NOW, window=MORNING_WINDOW)
             assert rows(box.db_path, 'job_runs')[0]['status'] == 'failed'
             assert all(row['pushed_at'] is None for row in rows(box.db_path, 'news_items'))
+            assert rows(box.db_path, 'daily_events') == []
             assert await scheduler.run_job('morning_news', job, NOW.date(), now=NOW, window=MORNING_WINDOW)
             assert len(requests) == 1
             assert len(received) == 2
@@ -171,6 +177,7 @@ def test_send_failure_retry_reuses_saved_payload_without_regenerating(tmp_path, 
             assert rows(box.db_path, 'outbox')[0]['attempts'] == 2
             assert rows(box.db_path, 'daily_metrics')[0]['proactive_sent'] == 1
             assert all(row['pushed_at'] is not None for row in rows(box.db_path, 'news_items'))
+            assert len(rows(box.db_path, 'daily_events')) == 3
 
     asyncio.run(run())
 
@@ -181,6 +188,7 @@ def test_job_outside_window_does_not_fetch_send_or_write(tmp_path, monkeypatch, 
         async with morning_stack(tmp_path, monkeypatch) as (job, box, received, requests, state):
             assert await job(now=now) == ''
             assert rows(box.db_path, 'news_items') == []
+            assert rows(box.db_path, 'daily_events') == []
             assert rows(box.db_path, 'outbox') == []
             assert not received and not requests
 
@@ -196,6 +204,7 @@ def test_clock_is_rechecked_after_generation_to_prevent_late_delivery(tmp_path, 
             assert not received
             assert rows(box.db_path, 'outbox')[0]['status'] == 'missed'
             assert all(row['pushed_at'] is None for row in rows(box.db_path, 'news_items'))
+            assert rows(box.db_path, 'daily_events') == []
 
     asyncio.run(run())
 
@@ -225,6 +234,9 @@ def test_news_command_runs_real_pipeline_and_deduplicates_inbound(tmp_path, monk
                 assert rows(box.db_path, 'outbox') == []
                 assert rows(box.db_path, 'job_runs') == []
                 assert rows(box.db_path, 'news_items') == []
+                assert rows(box.db_path, 'daily_events') == []
+            else:
+                assert len(rows(box.db_path, 'daily_events')) == 3
 
     asyncio.run(run())
 
@@ -312,6 +324,7 @@ def test_expired_delivery_is_never_sent_by_periodic_worker(tmp_path, monkeypatch
             assert rows(box.db_path, 'outbox')[0]['status'] == 'missed'
             assert rows(box.db_path, 'daily_metrics') == []
             assert all(row['pushed_at'] is None for row in rows(box.db_path, 'news_items'))
+            assert rows(box.db_path, 'daily_events') == []
             assert len(received) == len(requests) == 1
 
     asyncio.run(run())
@@ -364,3 +377,23 @@ def test_proactive_sender_rejects_non_owner_before_using_qq_api(bot_module, monk
     monkeypatch.setattr(bot_module.config, 'owner_qq', 'owner')
     with pytest.raises(ValueError, match='owner'):
         asyncio.run(bot_module.send_proactive('other', 'must not send'))
+
+
+def test_news_event_failure_rolls_back_ack_without_repeating_remote_send(tmp_path, monkeypatch):
+    import sqlite3
+
+    async def run():
+        async with morning_stack(tmp_path, monkeypatch) as (job, box, received, requests, state):
+            with closing(connect(box.db_path)) as con:
+                con.execute("CREATE TRIGGER reject_event BEFORE INSERT ON daily_events BEGIN SELECT RAISE(ABORT, 'reject'); END")
+            with pytest.raises(sqlite3.IntegrityError, match='reject'):
+                await job(now=NOW)
+            assert len(received) == 1
+            assert rows(box.db_path, 'outbox')[0]['status'] == 'sending'
+            assert rows(box.db_path, 'daily_events') == []
+            assert rows(box.db_path, 'daily_metrics') == []
+            assert all(row['pushed_at'] is None for row in rows(box.db_path, 'news_items'))
+            assert await box.flush(now=NOW + timedelta(seconds=30)) == 0
+            assert len(received) == 1
+
+    asyncio.run(run())
