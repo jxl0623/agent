@@ -42,5 +42,6 @@
 | D34 | 2026-11-24 | 提醒用独立 `reminders` 表，不复用 `memos`；`status ∈ {pending,sent,missed,cancelled,done}`；创建幂等 `UNIQUE(user_id, idem_key)`；memos 只做备忘，不驱动发送 | 旧 schema 只有 memos，reminder_create 无落点；到点发送/幂等/完成状态不清晰 |
 | D35 | 2026-11-24 | 数据完整性硬化：messages 加 `channel_message_id` + 部分唯一索引；daily_events 加 `ts/dedupe_key` + 唯一键；diaries/dreams/daily_summaries 加 `UNIQUE(user_id,date)` + `source_event_ids`；media 改 `UNIQUE(user_id,hash)` + `message_media`；knowledge_notes 加 source；messages 已由 002 实现，其余 003+ 实现，不改 001 | NapCat 重投递、手动重跑、多用户同图、来源可追溯；v1 这些约束/字段缺失，重投递/重跑会重复 |
 | D36 | 2026-11-25 | `daily_metrics` 消息数按成功落库的 user/assistant 消息重算；命令按 `(channel, channel_message_id)` 收据幂等记录 | 失败对话不计消息；重试/重投递不重复计数；`/clear` 边界、命令收据和计数保持同事务 |
+| D37 | 2026-11-28 | M2-6 真机验收延后，先继续 M2.5；验收不取消，M2.5+M2.6 离线完成后设真机检查点 | owner 无法保证连续两天在线；先推进开发，但不能把离线测试、单日观察或手动 `/news` 当验收完成 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D36 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D37 只记录决策与理由，不重复规则细节。

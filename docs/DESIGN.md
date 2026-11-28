@@ -47,7 +47,7 @@
 
 命令仅 owner 可用；群聊不响应。
 
-M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度/outbox 由入口注入只读运行状态回调，按 scheduler.running 和已注册 job 显示是否启用及下次早报/回顾上海时间（回顾仅隔离开发版）；未注入时明确显示未启用。
+M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度/outbox 由入口注入只读运行状态回调，按 scheduler.running 和已注册 job 显示是否启用及下次早报/回顾/阅读/日记/梦上海时间（后四项仅隔离开发版）；未注入时明确显示未启用。
 
 ---
 
@@ -180,13 +180,13 @@ migrate(con) -> int                        # schema_version，幂等
 | `daily_metrics` | 留存指标；`UNIQUE(date, user_id)`；`proactive_sent` 只计社交主动，提醒单独计数 |
 
 - M1 每日指标：`MemoryStore` 在消息写入的同一事务中，从保存的 messages 重算上海当日 user/assistant 数并 upsert，只更新消息字段，保留 commands 和其他指标；重复刷新不累加。只刷新触达日期，不批量回填过去日期；system 行、命令及命令回复不计聊天数。`ConversationService` 支持注入时钟，对话成功后按落库时间归日，LLM 失败不计数。
-- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。复用 schema v2，不新增 migration；每日其他指标业务仍未启用。
+- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离分支 schema 为 v6（001–006），每日其他指标业务仍未启用。
 - M2-7：`MemoryStore.record_event(...)` 保持 §3 接口，要求 UTC aware `occurred_at`；内部 `EventStore` 复用调用方事务，`for_date(user_id, day)` 按上海日期、用户查询。默认去重键为 `source_type:source_id:type`；无 source_id 必须显式传键，重复写保留首次内容并返回原 id。
 - migration 004 只新增 `daily_events.ts/dedupe_key`、唯一索引和 `knowledge_notes.source_type/source_id`；旧行未知时间、去重键与来源保持 NULL，不推测回填。所有新增事件由记录接口写入时间与非空键；本阶段不新增知识、备忘或媒体业务入口，也不追算历史事件。
 - 成功早报的每条新闻在 outbox sent、pushed_at、指标的同一事务记录事件，以 `outbox:{id}:news:{news_id}` 去重，允许同一新闻在不同自然日被真实分享。发送失败、过窗、dry-run 和无新闻兜底不记录新闻事件；远端已发送但本地事务失败保留 sending，不擅自重发。
 - `daily_events.source_type` 可取 `message/media/news/memo/reminder/knowledge`；`source_event_ids` 是 `daily_events.id` 的 JSON 数组，形成 artifact → daily_events → 原始消息/媒体的 provenance 链。
 - `media` 去重按 `(user_id, hash)`：同用户同图复用一行，不同用户不共享；原图过期只删文件，保留 caption/OCR 与 `message_media` 链接；同 hash 再次出现可重新物化文件。
-- v1 的 `media.message_id` 在 migration 006 中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。
+- v1 的 `media.message_id` 将在后续 media/message_media 迁移中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。006 已用于梦，media/reminders 的迁移编号在实现时确定。
 - `memos` 目标只存备忘文本；提醒发送只由 `reminders` 驱动。v1 的 `memos.due_at/status` 在 migration 中标记 deprecated，不再写入/读取。
 - `reminders` 创建 `idem_key` 由规范化 content+due_at 生成（或调用方提供）；状态联动：outbox `sent` → `sent`，`missed` → `missed`，用户取消 → `cancelled`，用户完成 → `done`；重复提醒 sent 后计算下一次 `due_at` 并保持 `pending`。
 - 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源（均已实现；004 仅隔离验证）；005 diaries/summaries（M2-9 已实现，仅隔离验证）；006 dreams（M2-11 已实现，仅隔离验证）；后续 media/message_media、reminders。编号可在实现时调整，但不要在 001 上直接改。
@@ -313,6 +313,7 @@ M1 召回验收：
 - 读取时钟固定本次归属日期，生成跨午夜仍归开始当天。day 由 Shanghai 转换，事件 ts 存 UTC；直接调用可注入 now，不限制手动调用时段。dry-run 可重新抓取/生成，但零写库、不发送，也不覆盖已有笔记。
 - `write_daily_artifacts` 必须引用输入中的所有 reading 事件，日总结/日记的 evidence、引文及来源 ID 一并校验；模型遗漏阅读时拒绝落库。正常调度阅读先于夜间写作；已生成日记不会因之后手动阅读自动重写，需显式 regenerate。
 - 测试使用明确标注的本地协议材料与临时 SQLite；未调用真实源/LLM/QQ。来源 ID/逐字引文检查不等于自由叙事全文事实一致性证明，真实模型笔记与日记仍需抽检。
+
 ### 5.9 AI 梦与只读查看（M2-11）
 
 - 仅隔离开发版实现，未部署。上海时间 23:45 注册 `daily_dream`，不发送、不入 outbox，也不把梦当作真实事件回写 `daily_events`。不自动开机补偿；直接调用支持 `now`/`dry_run`/过去的 `run_date`，不限制手动调用时段。
@@ -330,6 +331,7 @@ M1 召回验收：
 - Scheduler dry-run 不认领/写入 `job_runs`，但在窗口允许时调用业务 job 生成预览；各业务 job 自身 dry-run 不写业务表、不发送 QQ。外部新闻源/LLM 仍可在相应预览 job 中被调用。
 - 测试以固定 aware datetime 驱动，不等待真实业务时段；仅并发互斥测试让事件循环让出控制权，不等待墙钟时间。
 - 手动外部消息仍只开放已有 owner-only `/news` 与 `/simulate morning [--dry-run]`；本任务不新增其它可触发 QQ 发送的命令。新 job 的人工离线执行使用统一 Python job/scheduler 接口，dry-run 默认优先。
+
 ## 6. 人格与提示词
 
 系统提示词结构：
