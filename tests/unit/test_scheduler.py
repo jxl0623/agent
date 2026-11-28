@@ -6,8 +6,9 @@ import importlib
 from apscheduler.schedulers.base import STATE_STOPPED
 from apscheduler.triggers.date import DateTrigger
 import pytest
+from test_bot_handlers import bot_module
 
-from src.core.metrics import SHANGHAI
+from src.core.metrics import SHANGHAI, utc_text
 from src.core.scheduler import DailyWindow, SchedulerService
 from src.storage.db import connect, migrate
 
@@ -98,6 +99,37 @@ def test_success_receipt_survives_restart_and_dry_run_does_not_write(db_path):
         assert record['run_date'] == DAY.isoformat()
         assert record['started_at'] == record['finished_at']
         assert record['error'] is None
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(('job_name', 'job_id', 'now'), [
+    ('morning_job', 'morning_news', datetime(2026, 11, 26, 8, 15, tzinfo=SHANGHAI)),
+    ('bedtime_job', 'bedtime_review', datetime(2026, 11, 26, 22, 15, tzinfo=SHANGHAI)),
+])
+def test_scheduled_window_jobs_forward_injected_clock(db_path, bot_module, job_name, job_id, now):
+    async def run():
+        calls = []
+
+        async def job(*, now, dry_run):
+            calls.append((now, dry_run))
+
+        class Outbox:
+            async def flush(self, **kwargs):
+                raise AssertionError('outbox polling must not run in this test')
+
+        bot_module.scheduler_service = SchedulerService(db_path, clock=lambda: now)
+        setattr(bot_module, job_name, job)
+        bot_module.outbox_service = Outbox()
+        await bot_module.on_startup()
+        try:
+            scheduled = bot_module.scheduler_service.scheduler.get_job(job_id)
+            assert await scheduled.func()
+            assert calls == [(now, False)]
+            expected = utc_text(now)
+            assert runs(db_path)[-1]['started_at'] == expected
+        finally:
+            await bot_module.scheduler_service.shutdown()
 
     asyncio.run(run())
 

@@ -62,13 +62,13 @@ async def on_startup():
         raise RuntimeError("scheduler is not initialized")
     if morning_job is not None:
         async def scheduled_morning(*, now, dry_run):
-            await morning_job(dry_run=dry_run)
+            await morning_job(now=now, dry_run=dry_run)
 
         scheduler_service.add_job('morning_news', MORNING_WINDOW.trigger(), scheduled_morning,
                                   window=MORNING_WINDOW)
     if bedtime_job is not None:
         async def scheduled_bedtime(*, now, dry_run):
-            await bedtime_job(dry_run=dry_run)
+            await bedtime_job(now=now, dry_run=dry_run)
 
         scheduler_service.add_job('bedtime_review', BEDTIME_WINDOW.trigger(), scheduled_bedtime,
                                   window=BEDTIME_WINDOW)

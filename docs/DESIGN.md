@@ -280,7 +280,7 @@ M1 召回验收：
 
 ### 5.6 调度与补偿
 
-- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 开发版增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。运行实例仍固定于 `130aed9`，M2-10 开发版增加可关闭的 21:00 阅读任务及下次阅读状态；共享原有 outbox 轮询，不增加发送器。M2-11 增加 23:45 内部梦任务及下次梦境状态，不增加发送器。未部署 M2-7～M2-11。
+- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 开发版增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。运行实例仍固定于 `130aed9`，M2-10 开发版增加可关闭的 21:00 阅读任务及下次阅读状态；共享原有 outbox 轮询，不增加发送器。M2-11 增加 23:45 内部梦任务及下次梦境状态，不增加发送器；M2-12 所有 job 统一支持 `now`/`dry_run`，窗口 job 将 SchedulerService 时钟透传给业务 job；人工外发仍只用 `/news`，无新增模拟发送命令。未部署 M2-7～M2-12。
 - APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
 - `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
 - 单 owner 任务串行；SQLite 在线程中运行，`BEGIN IMMEDIATE` 原子认领 `(job,run_date)`，存在 running 时不并发；success/skipped 不重跑、failed 可重试。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。硬退出后的 running 恢复仍由可靠性阶段负责。
@@ -324,6 +324,12 @@ M1 召回验收：
 - 本地协议/临时库测试不是实际 LLM 或 QQ 验收；逐字引文与 ID 检查不能证明自由叙述无幻觉，实际生成仍需抽检。
 ---
 
+### 5.10 统一 job 手动执行、dry-run 与时钟
+
+- `SchedulerService.run_job(job_id, func, run_date, *, now, dry_run, window)` 是统一执行入口；五个业务 job（早报、睡前回顾、阅读、日记/日总结、梦）均支持 `now` 与 `dry_run`。直接手动调用 job 可注入时钟；经 APScheduler 注册的窗口 job 也必须透传调度器提供的 `now`。
+- Scheduler dry-run 不认领/写入 `job_runs`，但在窗口允许时调用业务 job 生成预览；各业务 job 自身 dry-run 不写业务表、不发送 QQ。外部新闻源/LLM 仍可在相应预览 job 中被调用。
+- 测试以固定 aware datetime 驱动，不等待真实业务时段；仅并发互斥测试让事件循环让出控制权，不等待墙钟时间。
+- 手动外部消息仍只开放已有 owner-only `/news` 与 `/simulate morning [--dry-run]`；本任务不新增其它可触发 QQ 发送的命令。新 job 的人工离线执行使用统一 Python job/scheduler 接口，dry-run 默认优先。
 ## 6. 人格与提示词
 
 系统提示词结构：
