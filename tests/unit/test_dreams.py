@@ -213,8 +213,8 @@ def test_dream_migration_preserves_history_and_backups(tmp_path, old_version):
         with con:
             con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
             con.execute("INSERT INTO dreams(user_id,date,content,symbols) VALUES (1,'2026-11-28','历史梦','历史意象')")
-        assert migrate(con) == LATEST_VERSION == 6
-        assert migrate(con) == 6
+        assert migrate(con) == LATEST_VERSION
+        assert migrate(con) == LATEST_VERSION
         row = con.execute('SELECT content,symbols,source_event_ids FROM dreams').fetchone()
         assert tuple(row) == ('历史梦', '历史意象', None)
         with pytest.raises(sqlite3.IntegrityError):

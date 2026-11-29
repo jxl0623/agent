@@ -154,7 +154,7 @@ migrate(con) -> int                        # schema_version，幂等
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
 - 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
-- 隔离开发分支基线为 migrations 001–006（schema v6）：消息幂等、outbox 发送字段、日事件时间/去重与知识来源，以及日记/日总结/梦唯一键和来源字段已实现；尚未部署至正在验收的实例。其余目标约束留待对应任务迁移。正式库版本以只读核对为准。
+- 隔离开发分支当前为 migrations 001–007（schema v7）：除消息、outbox、日事件与日记/梦等约束外，007 已将 `media` 改为 `UNIQUE(user_id, hash)` 并新增 `message_media`；仅在临时 SQLite 验证，尚未部署至正在验收的实例。`reminders` 等目标约束留待对应任务迁移。正式库版本以只读核对为准。
 - 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
 
@@ -180,16 +180,16 @@ migrate(con) -> int                        # schema_version，幂等
 | `daily_metrics` | 留存指标；`UNIQUE(date, user_id)`；`proactive_sent` 只计社交主动，提醒单独计数 |
 
 - M1 每日指标：`MemoryStore` 在消息写入的同一事务中，从保存的 messages 重算上海当日 user/assistant 数并 upsert，只更新消息字段，保留 commands 和其他指标；重复刷新不累加。只刷新触达日期，不批量回填过去日期；system 行、命令及命令回复不计聊天数。`ConversationService` 支持注入时钟，对话成功后按落库时间归日，LLM 失败不计数。
-- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离分支 schema 为 v6（001–006），每日其他指标业务仍未启用。
+- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离分支 schema 为 v7（001–007），每日其他指标业务仍未启用。
 - M2-7：`MemoryStore.record_event(...)` 保持 §3 接口，要求 UTC aware `occurred_at`；内部 `EventStore` 复用调用方事务，`for_date(user_id, day)` 按上海日期、用户查询。默认去重键为 `source_type:source_id:type`；无 source_id 必须显式传键，重复写保留首次内容并返回原 id。
 - migration 004 只新增 `daily_events.ts/dedupe_key`、唯一索引和 `knowledge_notes.source_type/source_id`；旧行未知时间、去重键与来源保持 NULL，不推测回填。所有新增事件由记录接口写入时间与非空键；本阶段不新增知识、备忘或媒体业务入口，也不追算历史事件。
 - 成功早报的每条新闻在 outbox sent、pushed_at、指标的同一事务记录事件，以 `outbox:{id}:news:{news_id}` 去重，允许同一新闻在不同自然日被真实分享。发送失败、过窗、dry-run 和无新闻兜底不记录新闻事件；远端已发送但本地事务失败保留 sending，不擅自重发。
 - `daily_events.source_type` 可取 `message/media/news/memo/reminder/knowledge`；`source_event_ids` 是 `daily_events.id` 的 JSON 数组，形成 artifact → daily_events → 原始消息/媒体的 provenance 链。
 - `media` 去重按 `(user_id, hash)`：同用户同图复用一行，不同用户不共享；原图过期只删文件，保留 caption/OCR 与 `message_media` 链接；同 hash 再次出现可重新物化文件。
-- v1 的 `media.message_id` 将在后续 media/message_media 迁移中 backfill 到 `message_media` 后标记 deprecated；多消息关联以 `message_media` 为准。006 已用于梦，media/reminders 的迁移编号在实现时确定。
+- migration 007 重建 `media` 表以施加 `UNIQUE(user_id, hash)`，保留所有旧行及 `media.message_id` 值，并为非空旧 `message_id` 回填 `message_media`（按每条消息的旧媒体 id 顺序分配 position）；多消息关联以 `message_media` 为准，旧 `media.message_id` 暂保留兼容。迁移同时重建 media FTS 索引。迁移脚本在临时库验证 v1–v6→v7、备份、失败回滚与重复迁移；未运行于正式库。
 - `memos` 目标只存备忘文本；提醒发送只由 `reminders` 驱动。v1 的 `memos.due_at/status` 在 migration 中标记 deprecated，不再写入/读取。
 - `reminders` 创建 `idem_key` 由规范化 content+due_at 生成（或调用方提供）；状态联动：outbox `sent` → `sent`，`missed` → `missed`，用户取消 → `cancelled`，用户完成 → `done`；重复提醒 sent 后计算下一次 `due_at` 并保持 `pending`。
-- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源（均已实现；004 仅隔离验证）；005 diaries/summaries（M2-9 已实现，仅隔离验证）；006 dreams（M2-11 已实现，仅隔离验证）；后续 media/message_media、reminders。编号可在实现时调整，但不要在 001 上直接改。
+- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries（M2-9）、006 dreams（M2-11）、007 media/message_media（M2.5-2）；003–007 仅隔离/临时库验证。`reminders` 后续另行新增 migration；不要在 001 上直接改。
 
 检索：
 
@@ -208,7 +208,7 @@ M1 召回验收：
 保留与隐私：
 
 - 消息 90 天（可配置）；记忆/日记/梦长期；新闻 14 天；outbox 7 天；`job_runs` 30 天；`daily_metrics` 长期。
-- 原始图片默认 30 天（可配置）；过期只删文件，保留 caption/OCR、`media` 元数据与 `message_media` 链接；引用检查后再清理；原图存 `data/media/`，不进仓库。
+- 原始图片默认 30 天（可配置）；过期只删原图文件，同一路径仍被未过期记录使用时保留文件；保留 caption/OCR、`media` 元数据与 `message_media` 链接，不删除关联；原图存 `data/media/`，不进仓库。
 - 本地 DB；LLM API 会看到内容；不提交仓库；公开 demo 前脱敏。
 
 ---

@@ -1,0 +1,119 @@
+from datetime import datetime, timedelta
+import hashlib
+from pathlib import Path
+import sqlite3
+from tempfile import NamedTemporaryFile
+
+from src.core.metrics import utc_text
+
+
+DEFAULT_MEDIA_DIR = Path(__file__).resolve().parents[2] / 'data' / 'media'
+
+
+class MediaStore:
+    def __init__(self, con: sqlite3.Connection, media_dir: Path = DEFAULT_MEDIA_DIR,
+                 *, retention_days: int = 30):
+        if retention_days <= 0:
+            raise ValueError('retention_days must be positive')
+        self.con = con
+        self.media_dir = Path(media_dir).resolve()
+        self.retention_days = retention_days
+
+    def _begin(self) -> None:
+        if self.con.in_transaction:
+            raise RuntimeError('media operations require no active transaction')
+        self.con.execute('BEGIN IMMEDIATE')
+
+    def add(self, user_id: str, message_id: int, position: int, data: bytes,
+            mime: str, occurred_at: datetime, *, caption: str | None = None,
+            ocr_text: str | None = None) -> int:
+        timestamp = utc_text(occurred_at)
+        expires_at = utc_text(occurred_at + timedelta(days=self.retention_days))
+        if not data or position < 0 or not mime.strip():
+            raise ValueError('data, nonnegative position and mime are required')
+        digest = hashlib.sha256(data).hexdigest()
+        self._begin()
+        target = None
+        created_file = False
+        try:
+            with self.con:
+                owner = self.con.execute(
+                    'SELECT u.id FROM messages m JOIN users u ON u.id=m.user_id '
+                    'WHERE m.id=? AND u.qq=?', (message_id, str(user_id)),
+                ).fetchone()
+                if owner is None:
+                    raise ValueError('message does not belong to this user')
+                uid = owner[0]
+                linked = self.con.execute(
+                    'SELECT m.hash FROM message_media l JOIN media m ON m.id=l.media_id '
+                    'WHERE l.message_id=? AND l.position=?', (message_id, position),
+                ).fetchone()
+                if linked is not None and linked['hash'] != digest:
+                    raise ValueError('message position is already linked to different media')
+                target = (self.media_dir / str(uid) / digest).resolve()
+                if not target.is_relative_to(self.media_dir):
+                    raise ValueError('image path must stay inside media directory')
+                existed = target.exists()
+                self.con.execute(
+                    'INSERT INTO media(user_id,path,mime,caption,ocr_text,hash,created_at,expires_at) '
+                    'VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id,hash) DO UPDATE SET '
+                    'path=excluded.path,mime=COALESCE(media.mime,excluded.mime),'
+                    'expires_at=CASE WHEN julianday(media.expires_at)>julianday(excluded.expires_at) '
+                    'THEN media.expires_at ELSE excluded.expires_at END',
+                    (uid, str(target), mime, caption, ocr_text, digest, timestamp, expires_at),
+                )
+                media_id = self.con.execute('SELECT id FROM media WHERE user_id=? AND hash=?',
+                                            (uid, digest)).fetchone()[0]
+                self.con.execute(
+                    'INSERT INTO message_media(message_id,media_id,position) VALUES (?,?,?) '
+                    'ON CONFLICT(message_id,position) DO NOTHING', (message_id, media_id, position),
+                )
+                target.parent.mkdir(parents=True, exist_ok=True)
+                temporary = None
+                try:
+                    with NamedTemporaryFile(dir=target.parent, suffix='.tmp', delete=False) as stream:
+                        temporary = Path(stream.name)
+                        stream.write(data)
+                    temporary.replace(target)
+                    created_file = not existed
+                finally:
+                    if temporary is not None:
+                        temporary.unlink(missing_ok=True)
+        except BaseException:
+            if created_file and target is not None:
+                target.unlink(missing_ok=True)
+            raise
+        return media_id
+
+    def for_message(self, user_id: str, message_id: int) -> list[sqlite3.Row]:
+        return self.con.execute(
+            'SELECT m.*,l.position FROM message_media l '
+            'JOIN media m ON m.id=l.media_id JOIN messages msg ON msg.id=l.message_id '
+            'JOIN users u ON u.id=m.user_id '
+            'WHERE u.qq=? AND msg.user_id=u.id AND l.message_id=? ORDER BY l.position',
+            (str(user_id), message_id),
+        ).fetchall()
+
+    def cleanup_expired(self, now: datetime) -> int:
+        utc_text(now)
+        self._begin()
+        with self.con:
+            rows = self.con.execute('SELECT path,expires_at FROM media').fetchall()
+            expired: set[Path] = set()
+            retained: set[Path] = set()
+            for row in rows:
+                path = Path(row['path']).resolve()
+                expiry = datetime.fromisoformat(row['expires_at']) if row['expires_at'] else None
+                if expiry is not None and expiry <= now:
+                    if path == self.media_dir or not path.is_relative_to(self.media_dir):
+                        raise ValueError('expired path must stay inside media directory')
+                    expired.add(path)
+                else:
+                    retained.add(path)
+            removed = 0
+            # A legacy path can be shared by rows with different retention dates.
+            for path in expired - retained:
+                if path.exists():
+                    path.unlink()
+                    removed += 1
+        return removed
