@@ -55,6 +55,83 @@ def test_dedupe_per_owner_and_preserve_description(storage):
     assert store.for_message('other', 1) == []
 
 
+def test_unlinked_add_deduplicates_per_user_without_message_links(storage):
+    con, store = storage
+    owner_first = store.add('owner', None, 0, IMAGE, 'image/png', NOW)
+    owner_duplicate = store.add('owner', None, 1, IMAGE, 'image/png', NOW)
+    other = store.add('other', None, 0, IMAGE, 'image/png', NOW)
+
+    assert owner_first == owner_duplicate
+    assert other != owner_first
+    assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 2
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 0
+    assert store.for_message('owner', 1) == []
+    assert store.for_message('other', 3) == []
+
+    store.add('new-user', None, 0, b'new image', 'image/png', NOW)
+    assert con.execute("SELECT count(*) FROM users WHERE qq='new-user'").fetchone()[0] == 1
+
+
+def test_unlinked_add_creates_user_and_rolls_back_on_file_failure(storage):
+    con, store = storage
+    store.media_dir.write_text('not a directory', encoding='utf-8')
+
+    with pytest.raises(OSError):
+        store.add('new-user', None, 0, IMAGE, 'image/png', NOW)
+
+    assert con.execute("SELECT count(*) FROM users WHERE qq='new-user'").fetchone()[0] == 0
+    assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 0
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 0
+    assert not con.in_transaction
+
+
+def test_link_message_associates_unlinked_media(storage):
+    con, store = storage
+    media_id = store.add('owner', None, 0, IMAGE, 'image/png', NOW)
+
+    store.link_message('owner', 1, media_id, 0)
+
+    linked = store.for_message('owner', 1)
+    assert [(row['id'], row['position']) for row in linked] == [(media_id, 0)]
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 1
+
+
+def test_link_message_is_idempotent(storage):
+    con, store = storage
+    media_id = store.add('owner', None, 0, IMAGE, 'image/png', NOW)
+
+    store.link_message('owner', 1, media_id, 0)
+    store.link_message('owner', 1, media_id, 0)
+
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 1
+
+
+def test_link_message_rejects_position_conflict(storage):
+    con, store = storage
+    first = store.add('owner', None, 0, IMAGE, 'image/png', NOW)
+    second = store.add('owner', None, 1, b'different image', 'image/png', NOW)
+    store.link_message('owner', 1, first, 0)
+
+    with pytest.raises(ValueError, match='position'):
+        store.link_message('owner', 1, second, 0)
+
+    assert [(row['id'], row['position']) for row in store.for_message('owner', 1)] == [(first, 0)]
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 1
+
+
+def test_link_message_rejects_cross_user_message_or_media(storage):
+    con, store = storage
+    owner_media = store.add('owner', None, 0, IMAGE, 'image/png', NOW)
+    other_media = store.add('other', None, 0, b'other user image', 'image/png', NOW)
+
+    with pytest.raises(ValueError, match='belong to this user'):
+        store.link_message('owner', 3, owner_media, 0)
+    with pytest.raises(ValueError, match='belong to this user'):
+        store.link_message('owner', 1, other_media, 0)
+
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 0
+
+
 def test_multiple_positions_and_conflicting_slot(storage):
     con, store = storage
     first = add(store)

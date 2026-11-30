@@ -119,8 +119,16 @@ flush(now=None, dry_run=False) -> int   # 安静时段/额度/间隔/幂等
 # reminder_key(reminder_id, original_due_at) 规范化为 UTC；顺延不改变 key；dry-run 不写库/不发送。
 
 # core/media.py
-ingest(user_id, message_id, images) -> list[MediaRef]
-# 下载/哈希/限额；media UNIQUE(user_id, hash)；写 message_media（多消息关联）
+add(user_id, message_id: int | None, position, data, mime, occurred_at) -> int
+# message_id=None 时只存未关联 media，并确保 user 行存在；不写 messages/message_media
+link_message(user_id, message_id, media_id, position) -> None
+# M2.5-5 在 add_turn 成功后关联；校验 owner、幂等及 position 冲突
+
+# core/media_ingest.py
+async ingest(event, user_id, occurred_at) -> InboundMediaResult
+# M2.5-3 提取文本/图片并下载，成功时调用 add(..., message_id=None, ...)
+
+# core/media.py
 cleanup_expired(now=None) -> int
 
 # providers/llm.py
@@ -228,12 +236,16 @@ M1 召回验收：
 
 ### 5.2 入站图片（v1）
 
-1. 从 message segments 提取 `image`（url/file/file_id）；文本保留。
-2. 下载到 `data/media/`；按 `(user_id, hash)` 去重复用 `media` 行；写 `message_media` 关联；限制大小/尺寸/数量（默认 ≤4 张）。
-3. 调 `providers/vision.py` 生成 caption + OCR/要点（JSON）。
-4. 图片摘要并入用户消息上下文；回复像朋友，不机械描述；截图先提取要点。
-5. 每个 `message_media` link 写 `daily_event`（`source_type='media'`，`dedupe_key=media:{media_id}:message:{message_id}`）；供回顾/日记/记忆检索。
-6. 失败：下载失败/vision 不支持 → 降级为“收到图片 + 文字说明”，不阻塞聊天。
+1. 从 message segments 提取文本和 `image`（url/file/file_id），保留文本及图片顺序。
+2. M2.5-3 每条消息最多处理 4 张；单图上限 10 MiB，仅接受 PNG/JPEG/WebP/GIF，网络下载超时 10 秒。
+3. URL 仅允许 HTTP(S)，解析并拒绝 localhost、私网、链路本地及其他非 global IP；最多跟随 5 次重定向，每跳重新校验。`file` 本地路径（含 file_id API 返回路径）必须 resolve 到显式允许根目录内；默认无允许根目录时拒绝读取。file_id 通过 `event.api.get_file(file_id)` 解析。
+4. 下载成功后按 `(user_id, hash)` 去重复用 `media` 行，以 `message_id=None` 写未关联媒体；不写 `messages`/`message_media`，不调用 LLM、不回复 QQ。
+5. 图片失败时保留文本并记录“收到图片但暂时无法读取”；超过 4 张时说明其余未处理。单图失败不阻塞其他图片。
+6. M2.5-4 为媒体生成 caption + OCR/要点 JSON。
+7. M2.5-5 仅在 `add_turn` 成功取得 `user_message_id` 后调用 `link_message(user_id, message_id, media_id, position)`；该方法校验 owner、幂等和 position 冲突。
+8. M2.5-6 为每个 link 写 `daily_event`，供回顾/日记/记忆检索。
+
+> 环境验证备注：本机 Clash/TUN 会把域名解析到 `198.18.x.x`，当前 `_public_addresses` 的 `is_global` 校验会拒绝这类图片 URL；不放宽默认校验，也不默认允许 `198.18.x.x` 或私网。M2.5-5 真机先确认 NapCat 的 `file`/`get_file` 是否提供可读本地路径；只有 URL 时，再决定显式使用代理 `127.0.0.1:7890`，或保留失败降级。
 
 ### 5.3 早报
 

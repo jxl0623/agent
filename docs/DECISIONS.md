@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D36` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D38` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -43,5 +43,6 @@
 | D35 | 2026-11-24 | 数据完整性硬化：messages 加 `channel_message_id` + 部分唯一索引；daily_events 加 `ts/dedupe_key` + 唯一键；diaries/dreams/daily_summaries 加 `UNIQUE(user_id,date)` + `source_event_ids`；media 改 `UNIQUE(user_id,hash)` + `message_media`；knowledge_notes 加 source；messages 已由 002 实现，其余 003+ 实现，不改 001 | NapCat 重投递、手动重跑、多用户同图、来源可追溯；v1 这些约束/字段缺失，重投递/重跑会重复 |
 | D36 | 2026-11-25 | `daily_metrics` 消息数按成功落库的 user/assistant 消息重算；命令按 `(channel, channel_message_id)` 收据幂等记录 | 失败对话不计消息；重试/重投递不重复计数；`/clear` 边界、命令收据和计数保持同事务 |
 | D37 | 2026-11-28 | M2-6 真机验收延后，先继续 M2.5；验收不取消，M2.5+M2.6 离线完成后设真机检查点 | owner 无法保证连续两天在线；先推进开发，但不能把离线测试、单日观察或手动 `/news` 当验收完成 |
+| D38 | 2026-11-29 | M2.5 图片先存未关联 `media`，聊天成功后再关联；M2.5-3 不写部分 user message | 图片入库不依赖对话回复成功；由 M2.5-5 在 `add_turn` 成功后链接，避免部分消息和媒体关联 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D37 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D38 只记录决策与理由，不重复规则细节。

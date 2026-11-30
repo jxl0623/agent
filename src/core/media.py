@@ -24,12 +24,13 @@ class MediaStore:
             raise RuntimeError('media operations require no active transaction')
         self.con.execute('BEGIN IMMEDIATE')
 
-    def add(self, user_id: str, message_id: int, position: int, data: bytes,
+    def add(self, user_id: str, message_id: int | None, position: int, data: bytes,
             mime: str, occurred_at: datetime, *, caption: str | None = None,
             ocr_text: str | None = None) -> int:
         timestamp = utc_text(occurred_at)
         expires_at = utc_text(occurred_at + timedelta(days=self.retention_days))
-        if not data or position < 0 or not mime.strip():
+        user_id = str(user_id).strip()
+        if not user_id or not data or position < 0 or not mime.strip():
             raise ValueError('data, nonnegative position and mime are required')
         digest = hashlib.sha256(data).hexdigest()
         self._begin()
@@ -37,19 +38,29 @@ class MediaStore:
         created_file = False
         try:
             with self.con:
-                owner = self.con.execute(
-                    'SELECT u.id FROM messages m JOIN users u ON u.id=m.user_id '
-                    'WHERE m.id=? AND u.qq=?', (message_id, str(user_id)),
-                ).fetchone()
+                if message_id is None:
+                    self.con.execute(
+                        'INSERT INTO users(qq,created_at) VALUES (?,?) '
+                        'ON CONFLICT(qq) DO NOTHING', (user_id, timestamp),
+                    )
+                    owner = self.con.execute(
+                        'SELECT id FROM users WHERE qq=?', (user_id,),
+                    ).fetchone()
+                else:
+                    owner = self.con.execute(
+                        'SELECT u.id FROM messages m JOIN users u ON u.id=m.user_id '
+                        'WHERE m.id=? AND u.qq=?', (message_id, user_id),
+                    ).fetchone()
                 if owner is None:
                     raise ValueError('message does not belong to this user')
                 uid = owner[0]
-                linked = self.con.execute(
-                    'SELECT m.hash FROM message_media l JOIN media m ON m.id=l.media_id '
-                    'WHERE l.message_id=? AND l.position=?', (message_id, position),
-                ).fetchone()
-                if linked is not None and linked['hash'] != digest:
-                    raise ValueError('message position is already linked to different media')
+                if message_id is not None:
+                    linked = self.con.execute(
+                        'SELECT m.hash FROM message_media l JOIN media m ON m.id=l.media_id '
+                        'WHERE l.message_id=? AND l.position=?', (message_id, position),
+                    ).fetchone()
+                    if linked is not None and linked['hash'] != digest:
+                        raise ValueError('message position is already linked to different media')
                 target = (self.media_dir / str(uid) / digest).resolve()
                 if not target.is_relative_to(self.media_dir):
                     raise ValueError('image path must stay inside media directory')
@@ -64,10 +75,11 @@ class MediaStore:
                 )
                 media_id = self.con.execute('SELECT id FROM media WHERE user_id=? AND hash=?',
                                             (uid, digest)).fetchone()[0]
-                self.con.execute(
-                    'INSERT INTO message_media(message_id,media_id,position) VALUES (?,?,?) '
-                    'ON CONFLICT(message_id,position) DO NOTHING', (message_id, media_id, position),
-                )
+                if message_id is not None:
+                    self.con.execute(
+                        'INSERT INTO message_media(message_id,media_id,position) VALUES (?,?,?) '
+                        'ON CONFLICT(message_id,position) DO NOTHING', (message_id, media_id, position),
+                    )
                 target.parent.mkdir(parents=True, exist_ok=True)
                 temporary = None
                 try:
@@ -84,6 +96,35 @@ class MediaStore:
                 target.unlink(missing_ok=True)
             raise
         return media_id
+
+    def link_message(self, user_id: str, message_id: int, media_id: int, position: int) -> None:
+        user_id = str(user_id).strip()
+        if not user_id or position < 0:
+            raise ValueError('user_id and nonnegative position are required')
+        self._begin()
+        with self.con:
+            message = self.con.execute(
+                'SELECT u.id FROM messages m JOIN users u ON u.id=m.user_id '
+                'WHERE m.id=? AND u.qq=?', (message_id, user_id),
+            ).fetchone()
+            media = self.con.execute(
+                'SELECT id FROM media WHERE id=? AND user_id=(SELECT id FROM users WHERE qq=?)',
+                (media_id, user_id),
+            ).fetchone()
+            if message is None or media is None:
+                raise ValueError('message and media must belong to this user')
+            linked = self.con.execute(
+                'SELECT media_id FROM message_media WHERE message_id=? AND position=?',
+                (message_id, position),
+            ).fetchone()
+            if linked is not None:
+                if linked['media_id'] != media_id:
+                    raise ValueError('message position is already linked to different media')
+                return
+            self.con.execute(
+                'INSERT INTO message_media(message_id,media_id,position) VALUES (?,?,?)',
+                (message_id, media_id, position),
+            )
 
     def for_message(self, user_id: str, message_id: int) -> list[sqlite3.Row]:
         return self.con.execute(
