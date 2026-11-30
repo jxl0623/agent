@@ -136,6 +136,20 @@ chat(messages, temperature=None, max_tokens=None) -> str
 json_call(task, prompt, schema_model, max_tokens, grounding=None) -> BaseModel
 # 内部：json_object → 剥离代码块 → json.loads → Pydantic → 接地校验 → 单次修复重试
 
+# providers/vision.py
+class VisionError(RuntimeError): ...
+@dataclass(frozen=True)
+class VisionOutput:
+    caption: str
+    key_points: tuple[str, ...]
+    ocr_text: str | None
+    latency_ms: float
+    prompt_tokens: int | None
+    completion_tokens: int | None
+VisionProvider(client: AsyncOpenAI, model: str, *, timeout=30, temperature=0.2, max_tokens=800)
+describe(image: bytes, mime: str, prompt: str) -> VisionOutput
+# data URL + strict Pydantic schema; JSON/schema repair once; no persistence/chat
+
 # providers/news.py
 fetch_all(now=None) -> NewsFetchResult   # items + per-source stats + errors
 
@@ -241,8 +255,8 @@ M1 召回验收：
 3. URL 仅允许 HTTP(S)，解析并拒绝 localhost、私网、链路本地及其他非 global IP；最多跟随 5 次重定向，每跳重新校验。`file` 本地路径（含 file_id API 返回路径）必须 resolve 到显式允许根目录内；默认无允许根目录时拒绝读取。file_id 通过 `event.api.get_file(file_id)` 解析。
 4. 下载成功后按 `(user_id, hash)` 去重复用 `media` 行，以 `message_id=None` 写未关联媒体；不写 `messages`/`message_media`，不调用 LLM、不回复 QQ。
 5. 图片失败时保留文本并记录“收到图片但暂时无法读取”；超过 4 张时说明其余未处理。单图失败不阻塞其他图片。
-6. M2.5-4 为媒体生成 caption + OCR/要点 JSON。
-7. M2.5-5 仅在 `add_turn` 成功取得 `user_message_id` 后调用 `link_message(user_id, message_id, media_id, position)`；该方法校验 owner、幂等和 position 冲突。
+6. M2.5-4 由 `VisionProvider.describe(image, mime, prompt)` 将图片 bytes 转为严格结构化 `VisionOutput`；仅接受 PNG/JPEG/WebP/GIF data URL，解析/schema 失败只修复重试一次，超时/API/非法输出抛 `VisionError`；返回延迟和可用 token 用量。不接聊天、不写 `MediaStore`。
+7. M2.5-5 仅在 `add_turn` 成功取得 `user_message_id` 后调用 `link_message(user_id, message_id, media_id, position)`；该方法校验 owner、幂等和 position 冲突。caption/OCR 写回策略届时决定，当前倾向仅已有字段为空时补写。
 8. M2.5-6 为每个 link 写 `daily_event`，供回顾/日记/记忆检索。
 
 > 环境验证备注：本机 Clash/TUN 会把域名解析到 `198.18.x.x`，当前 `_public_addresses` 的 `is_global` 校验会拒绝这类图片 URL；不放宽默认校验，也不默认允许 `198.18.x.x` 或私网。M2.5-5 真机先确认 NapCat 的 `file`/`get_file` 是否提供可读本地路径；只有 URL 时，再决定显式使用代理 `127.0.0.1:7890`，或保留失败降级。
