@@ -253,13 +253,13 @@ M1 召回验收：
 1. 从 message segments 提取文本和 `image`（url/file/file_id），保留文本及图片顺序。
 2. M2.5-3 每条消息最多处理 4 张；单图上限 10 MiB，仅接受 PNG/JPEG/WebP/GIF，网络下载超时 10 秒。
 3. URL 仅允许 HTTP(S)，解析并拒绝 localhost、私网、链路本地及其他非 global IP；最多跟随 5 次重定向，每跳重新校验。`file` 本地路径（含 file_id API 返回路径）必须 resolve 到显式允许根目录内；默认无允许根目录时拒绝读取。file_id 通过 `event.api.get_file(file_id)` 解析。
-4. 下载成功后按 `(user_id, hash)` 去重复用 `media` 行，以 `message_id=None` 写未关联媒体；不写 `messages`/`message_media`，不调用 LLM、不回复 QQ。
-5. 图片失败时保留文本并记录“收到图片但暂时无法读取”；超过 4 张时说明其余未处理。单图失败不阻塞其他图片。
-6. M2.5-4 由 `VisionProvider.describe(image, mime, prompt)` 将图片 bytes 转为严格结构化 `VisionOutput`；仅接受 PNG/JPEG/WebP/GIF data URL，解析/schema 失败只修复重试一次，超时/API/非法输出抛 `VisionError`；返回延迟和可用 token 用量。不接聊天、不写 `MediaStore`。
-7. M2.5-5 仅在 `add_turn` 成功取得 `user_message_id` 后调用 `link_message(user_id, message_id, media_id, position)`；该方法校验 owner、幂等和 position 冲突。caption/OCR 写回策略届时决定，当前倾向仅已有字段为空时补写。
+4. 下载成功后按 `(user_id, hash)` 去重复用 `media` 行，以 `message_id=None` 写未关联媒体；重复消息在下载前丢弃。单图下载/存储失败只生成降级提示，不影响其他图片与原文。
+5. `InboundMediaIngestor` 返回已下载 bytes/mime，VisionProvider 直接复用，不重复下载；逐张视觉失败时保留其他图片结果与文本，超过 4 张说明未处理数量。
+6. M2.5-4 的 `VisionProvider.describe(image, mime, prompt)` 将图片 bytes 转为严格结构化 `VisionOutput`；仅接受 PNG/JPEG/WebP/GIF data URL，解析/schema 失败只修复重试一次，超时/API/非法输出抛 `VisionError`；返回延迟和可用 token 用量。M2.5-5 将 caption、要点和 OCR 临时加入 LLM 上下文，并只在 `media.caption`/`media.ocr_text` 为空时补写，不写入 user 消息正文。
+7. 图片-only user 消息正文保存 `[图片]` 或 `[图片 x N]`；有文字时保留原始文字。LLM 成功后 `add_turn` 写入 user/assistant，再逐张 `link_message`；LLM 失败不写 turn、不 link，已下载媒体保持未关联。link 失败只记录错误类型，不阻断回复。图片描述/OCR 不进入 user 消息正文。
 8. M2.5-6 为每个 link 写 `daily_event`，供回顾/日记/记忆检索。
 
-> 环境验证备注：本机 Clash/TUN 会把域名解析到 `198.18.x.x`，当前 `_public_addresses` 的 `is_global` 校验会拒绝这类图片 URL；不放宽默认校验，也不默认允许 `198.18.x.x` 或私网。M2.5-5 真机先确认 NapCat 的 `file`/`get_file` 是否提供可读本地路径；只有 URL 时，再决定显式使用代理 `127.0.0.1:7890`，或保留失败降级。
+> 环境验证备注：本机 Clash/TUN 会把域名解析到 `198.18.x.x`，当前 `_public_addresses` 的 `is_global` 校验会拒绝这类图片 URL；不放宽默认校验，也不默认允许 `198.18.x.x` 或私网。M2.5-5 离线接入已完成，真实 QQ 收图仍待 owner 验收：先确认 NapCat 的 `file`/`get_file` 是否提供可读本地路径；只有 URL 时，再由 owner 决定显式使用代理 `127.0.0.1:7890`，或保留失败降级。
 
 ### 5.3 早报
 

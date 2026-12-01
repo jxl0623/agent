@@ -31,6 +31,7 @@ from src.jobs.reading import ReadingJob
 from src.jobs.dreams import DreamJob
 from src.core.dream_commands import DreamCommands, is_dream_command
 from src.providers.llm import JsonLLMProvider
+from src.providers.vision import VisionProvider
 from src.storage.db import DEFAULT_DB, connect, migrate
 from src.utils.logger import logger
 from src.utils.napcat_sync import sync_bot_uin
@@ -41,6 +42,7 @@ if not sync_bot_uin():
 
 bot = BotClient()
 conversation_service = None
+vision_provider = None
 status_service = None
 scheduler_service = None
 morning_job = None
@@ -84,18 +86,36 @@ async def on_startup():
     scheduler_service.start(bot)
 
 
+
+def _event_text(event) -> str:
+    message = getattr(event, "message", None)
+    text = getattr(message, "text", None)
+    if isinstance(text, str):
+        return text.strip()
+    return (getattr(event, "raw_message", "") or "").strip()
+
+
+def _event_images(event) -> tuple:
+    message = getattr(event, "message", None)
+    filter_image = getattr(message, "filter_image", None)
+    if not callable(filter_image):
+        return ()
+    return tuple(filter_image() or ())
+
+
 @registrar.on_private_message()
 async def on_private(event: PrivateMessageEvent):
-    """私聊消息：AI 对话"""
-    message = (event.raw_message or "").strip()
-    if not message:
+    """私聊消息：文本或图片进入 owner 对话；命令和群聊行为保持原样。"""
+    message = _event_text(event)
+    images = _event_images(event)
+    if not message and not images:
         return
 
     user_id = str(event.user_id)
 
     # owner 白名单：非 owner 私聊只记录日志，不触发 LLM
     if not config.is_owner(user_id):
-        print(f"[忽略非 owner 私聊] {user_id} message_len={len(message)}")
+        print(f"[忽略非 owner 私聊] {user_id} message_len={len(message)} images={len(images)}")
         return
 
     channel_message_id = str(getattr(event, "message_id", "") or "").strip()
@@ -103,7 +123,7 @@ async def on_private(event: PrivateMessageEvent):
         logger.warning(f"[缺少 message_id] user={user_id}")
         return
 
-    print(f"[收到私聊] {user_id} message_len={len(message)}")
+    print(f"[收到私聊] {user_id} message_len={len(message)} images={len(images)}")
 
     try:
         async with conversation_lock:
@@ -138,7 +158,18 @@ async def on_private(event: PrivateMessageEvent):
                 await event.api.send_private_plain_text(user_id, "消息太长了，请控制在 4000 字以内。")
                 return
             try:
-                reply = await conversation_service.reply(user_id, message, channel_message_id)
+                if images:
+                    if vision_provider is None:
+                        raise RuntimeError("vision provider is not initialized")
+                    reply = await conversation_service.reply_with_media(
+                        event,
+                        user_id,
+                        channel_message_id,
+                        vision_provider=vision_provider,
+                        allowed_local_roots=config.media_allowed_roots,
+                    )
+                else:
+                    reply = await conversation_service.reply(user_id, message, channel_message_id)
             except DuplicateMessage:
                 logger.debug(f"[重复消息] user={user_id}")
                 return
@@ -158,7 +189,6 @@ async def on_private(event: PrivateMessageEvent):
             )
         except Exception:
             pass
-
 
 @registrar.on_group_message()
 async def on_group(event: GroupMessageEvent):
@@ -208,6 +238,7 @@ if __name__ == "__main__":
     finally:
         con.close()
     conversation_service = ConversationService(DEFAULT_DB, llm_client, config.conversation.max_history_turns)
+    vision_provider = VisionProvider(llm_client.client, config.openai.model)
     status_service = StatusService(DEFAULT_DB, runtime_status=scheduled_status)
     scheduler_service = SchedulerService(DEFAULT_DB)
     outbox_service = OutboxService(DEFAULT_DB, send_proactive, policy=config.outbox)

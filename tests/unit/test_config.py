@@ -75,3 +75,20 @@ def test_invalid_reading_switch_fails_fast(monkeypatch, value):
     monkeypatch.setenv('READING_ENABLED', value)
     with pytest.raises(ValueError):
         Config()
+
+
+def test_media_allowed_roots_defaults_to_napcat_cache(monkeypatch):
+    from src.config import ROOT_DIR
+
+    monkeypatch.delenv('MEDIA_ALLOWED_ROOTS', raising=False)
+    assert Config().media_allowed_roots == (
+        ROOT_DIR / 'napcat_manual' / 'napcat' / 'cache',
+    )
+
+
+def test_media_allowed_roots_can_be_overridden(monkeypatch, tmp_path):
+    import os
+
+    roots = (tmp_path / 'first', tmp_path / 'second')
+    monkeypatch.setenv('MEDIA_ALLOWED_ROOTS', os.pathsep.join(map(str, roots)))
+    assert Config().media_allowed_roots == roots

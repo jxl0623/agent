@@ -1,10 +1,16 @@
 import asyncio
+from datetime import datetime, timezone
 from itertools import count
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
 from src.core.conversation import ConversationService
+from src.core.media import MediaStore
+from src.core.media_ingest import UNREADABLE_IMAGE
+from src.providers.vision import VisionError, VisionOutput
 from src.core.memory import DuplicateMessage
 from src.llm.client import LLMError
 from src.storage.db import connect, migrate
@@ -134,5 +140,292 @@ def test_missing_channel_message_id_is_rejected(db_path):
     con = connect(db_path)
     try:
         assert con.execute("SELECT count(*) FROM messages").fetchone()[0] == 0
+    finally:
+        con.close()
+
+PNG = b'\x89PNG\r\n\x1a\nsynthetic-png'
+NOW = datetime(2026, 12, 1, 3, tzinfo=timezone.utc)
+
+
+class MessageArray:
+    def __init__(self, text='', images=()):
+        self.text = text
+        self._images = list(images)
+
+    def filter_image(self):
+        return self._images
+
+
+def image(path):
+    return SimpleNamespace(file=str(path), url=None, file_id=None, file_size=None)
+
+
+def media_event(text, images):
+    return SimpleNamespace(message=MessageArray(text, images))
+
+
+class VisionStub:
+    def __init__(self, *outputs):
+        self.outputs = list(outputs)
+        self.calls = []
+
+    async def describe(self, data, mime, prompt):
+        self.calls.append((data, mime, prompt))
+        output = self.outputs.pop(0)
+        if isinstance(output, BaseException):
+            raise output
+        return output
+
+
+def vision_output(caption='一只猫', points=('猫在窗边',), ocr='营业时间'):
+    return VisionOutput(caption, tuple(points), ocr, 1.0, 2, 3)
+
+
+def service_with_clock(path, llm):
+    return ConversationService(path, llm, 4, clock=lambda: NOW)
+
+
+def llm_stub(*, result=None, side_effect=None):
+    return SimpleNamespace(
+        chat_with_context=AsyncMock(return_value=result, side_effect=side_effect),
+    )
+
+
+def test_reply_with_media_keeps_original_text_and_links_after_success(db_path, tmp_path):
+    source = tmp_path / 'image.png'
+    source.write_bytes(PNG)
+    llm = llm_stub(result='收到，我看到了。')
+    vision = VisionStub(vision_output())
+
+    reply = asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event(' 看这张图 ', [image(source)]),
+        'u1', 'media-1', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+
+    assert reply == '收到，我看到了。'
+    llm_text = llm.chat_with_context.await_args.args[0]
+    assert llm_text.startswith(' 看这张图 ')
+    assert '一只猫' in llm_text
+    assert '猫在窗边' in llm_text
+    assert '营业时间' in llm_text
+    con = connect(db_path)
+    try:
+        rows = con.execute('SELECT role,content FROM messages ORDER BY id').fetchall()
+        assert [tuple(row) for row in rows] == [
+            ('user', ' 看这张图 '), ('assistant', '收到，我看到了。'),
+        ]
+        links = con.execute('SELECT message_id,media_id,position FROM message_media').fetchall()
+        assert len(links) == 1
+        media = con.execute('SELECT caption,ocr_text FROM media').fetchone()
+        assert tuple(media) == ('一只猫', '营业时间')
+    finally:
+        con.close()
+
+
+def test_pure_multi_image_uses_placeholder_and_preserves_order(db_path, tmp_path):
+    paths = []
+    for index in range(2):
+        path = tmp_path / f'{index}.png'
+        path.write_bytes(PNG + bytes([index]))
+        paths.append(path)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(vision_output('第一张'), vision_output('第二张'))
+
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('', [image(path) for path in paths]),
+        'u1', 'media-2', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+
+    assert llm.chat_with_context.await_args.args[0].startswith('[图片 x 2]')
+    assert llm.chat_with_context.await_args.args[0].index('第一张') < llm.chat_with_context.await_args.args[0].index('第二张')
+    con = connect(db_path)
+    try:
+        assert con.execute("SELECT content FROM messages WHERE role='user'").fetchone()[0] == '[图片 x 2]'
+        assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 2
+    finally:
+        con.close()
+
+
+def test_vision_failure_degrades_one_image_without_blocking_other(db_path, tmp_path):
+    paths = []
+    for index in range(2):
+        path = tmp_path / f'{index}.png'
+        path.write_bytes(PNG + bytes([index]))
+        paths.append(path)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(VisionError('bad vision'), vision_output('第二张'))
+
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('请看看', [image(path) for path in paths]),
+        'u1', 'media-3', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+
+    text = llm.chat_with_context.await_args.args[0]
+    assert UNREADABLE_IMAGE in text
+    assert '第二张' in text
+    con = connect(db_path)
+    try:
+        assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 2
+        rows = con.execute('SELECT caption FROM media ORDER BY id').fetchall()
+        assert rows[0][0] is None
+        assert rows[1][0] == '第二张'
+    finally:
+        con.close()
+
+
+def test_llm_failure_does_not_write_turn_or_links(db_path, tmp_path):
+    source = tmp_path / 'image.png'
+    source.write_bytes(PNG)
+    llm = llm_stub(side_effect=LLMError('failed'))
+    vision = VisionStub(vision_output())
+
+    with pytest.raises(LLMError):
+        asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+            media_event('', [image(source)]),
+            'u1', 'media-4', vision_provider=vision,
+            allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+        ))
+
+    con = connect(db_path)
+    try:
+        assert con.execute('SELECT count(*) FROM messages').fetchone()[0] == 0
+        assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 0
+        assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 1
+    finally:
+        con.close()
+
+
+def test_link_failure_does_not_block_reply(db_path, tmp_path, monkeypatch):
+    source = tmp_path / 'image.png'
+    source.write_bytes(PNG)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(vision_output())
+
+    def fail_link(self, user_id, message_id, media_id, position):
+        raise ValueError('link failed')
+
+    monkeypatch.setattr(MediaStore, 'link_message', fail_link)
+    assert asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('', [image(source)]),
+        'u1', 'media-5', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    )) == 'reply'
+    con = connect(db_path)
+    try:
+        assert con.execute('SELECT count(*) FROM messages').fetchone()[0] == 2
+        assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 0
+    finally:
+        con.close()
+
+
+def test_duplicate_media_message_is_rejected_before_ingest(db_path, tmp_path, monkeypatch):
+    llm = llm_stub(result='reply')
+    service = service_with_clock(db_path, llm)
+    asyncio.run(service.reply('u1', 'first', 'same-id'))
+    ingest = AsyncMock(side_effect=AssertionError('duplicate must not ingest'))
+    monkeypatch.setattr('src.core.conversation.InboundMediaIngestor.ingest', ingest)
+
+    with pytest.raises(DuplicateMessage):
+        asyncio.run(service.reply_with_media(
+            media_event('', [image(tmp_path / 'missing.png')]),
+            'u1', 'same-id', vision_provider=VisionStub(),
+            allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+        ))
+    ingest.assert_not_awaited()
+    assert llm.chat_with_context.await_count == 1
+
+def test_all_vision_failures_still_send_fallback_context(db_path, tmp_path):
+    source = tmp_path / 'image.png'
+    source.write_bytes(PNG)
+    llm = llm_stub(result='收到图片了。')
+    vision = VisionStub(VisionError('vision unavailable'))
+
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('', [image(source)]),
+        'u1', 'media-all-fail', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+
+    assert llm.chat_with_context.await_args.args[0].startswith('[图片]')
+    assert UNREADABLE_IMAGE in llm.chat_with_context.await_args.args[0]
+
+
+def test_five_images_uses_only_first_four_and_reports_the_rest(db_path, tmp_path):
+    paths = []
+    for index in range(5):
+        path = tmp_path / f'{index}.png'
+        path.write_bytes(PNG + bytes([index]))
+        paths.append(path)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(*(vision_output(f'图{index}') for index in range(4)))
+
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('', [image(path) for path in paths]),
+        'u1', 'media-five', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+
+    text = llm.chat_with_context.await_args.args[0]
+    assert '[图片 x 5]' in text
+    assert '还有 1 张图片未处理' in text
+    assert len(vision.calls) == 4
+    con = connect(db_path)
+    try:
+        assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 4
+        assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 4
+    finally:
+        con.close()
+
+
+def test_media_storage_failure_degrades_without_blocking_text(db_path, tmp_path, monkeypatch):
+    source = tmp_path / 'image.png'
+    source.write_bytes(PNG)
+    llm = llm_stub(result='reply')
+    vision = VisionStub()
+
+    def fail_add(self, *args, **kwargs):
+        raise OSError('disk failure')
+
+    monkeypatch.setattr(MediaStore, 'add', fail_add)
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('原始文本', [image(source)]),
+        'u1', 'media-store-fail', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+
+    assert llm.chat_with_context.await_args.args[0].startswith('原始文本')
+    assert UNREADABLE_IMAGE in llm.chat_with_context.await_args.args[0]
+    assert not vision.calls
+    con = connect(db_path)
+    try:
+        assert con.execute("SELECT content FROM messages WHERE role='user'").fetchone()[0] == '原始文本'
+        assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 0
+    finally:
+        con.close()
+
+
+def test_allowed_roots_reject_external_image_path(db_path, tmp_path):
+    allowed = tmp_path / 'allowed'
+    allowed.mkdir()
+    outside = tmp_path / 'outside.png'
+    outside.write_bytes(PNG)
+    llm = llm_stub(result='reply')
+    vision = VisionStub()
+
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('', [image(outside)]),
+        'u1', 'media-outside-root', vision_provider=vision,
+        allowed_local_roots=(allowed,), media_dir=tmp_path / 'media',
+    ))
+
+    assert UNREADABLE_IMAGE in llm.chat_with_context.await_args.args[0]
+    assert not vision.calls
+    con = connect(db_path)
+    try:
+        assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 0
+        assert con.execute("SELECT content FROM messages WHERE role='user'").fetchone()[0] == '[图片]'
     finally:
         con.close()

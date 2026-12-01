@@ -318,3 +318,64 @@ def test_bot_startup_and_close_manage_actual_scheduler(bot_module):
         assert not bot_module.scheduler_service.scheduler.running
 
     asyncio.run(run())
+
+
+def test_private_image_dispatches_to_core_media_conversation(bot_module, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(bot_module.config, "owner_qq", "owner")
+    monkeypatch.setattr(bot_module, "vision_provider", object())
+    reply_with_media = AsyncMock(return_value="image reply")
+    monkeypatch.setattr(bot_module.conversation_service, "reply_with_media", reply_with_media)
+    incoming = event("owner", "")
+    incoming.message = SimpleNamespace(text="", filter_image=lambda: [object()])
+
+    asyncio.run(bot_module.on_private(incoming))
+
+    reply_with_media.assert_awaited_once()
+    assert reply_with_media.await_args.args[1:3] == ("owner", incoming.message_id)
+    assert reply_with_media.await_args.kwargs["vision_provider"] is bot_module.vision_provider
+    assert reply_with_media.await_args.kwargs["allowed_local_roots"] == bot_module.config.media_allowed_roots
+    incoming.api.send_private_plain_text.assert_awaited_once_with("owner", "image reply")
+
+
+def test_command_with_image_uses_command_path(bot_module, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(bot_module.config, "owner_qq", "owner")
+    reply_with_media = AsyncMock(side_effect=AssertionError("commands must not ingest images"))
+    monkeypatch.setattr(bot_module.conversation_service, "reply_with_media", reply_with_media)
+    incoming = event("owner", "/help")
+    incoming.message = SimpleNamespace(text="/help", filter_image=lambda: [object()])
+
+    asyncio.run(bot_module.on_private(incoming))
+
+    reply_with_media.assert_not_awaited()
+    assert "/status" in incoming.api.send_private_plain_text.await_args.args[1]
+
+def test_duplicate_image_delivery_is_dropped_before_media_ingest(bot_module, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(bot_module.config, "owner_qq", "owner")
+    monkeypatch.setattr(bot_module, "vision_provider", object())
+    chat = AsyncMock(return_value="reply")
+    monkeypatch.setattr(bot_module.llm_client, "chat_with_context", chat)
+    first = event("owner", "first", message_id="duplicate-image-id")
+    asyncio.run(bot_module.on_private(first))
+    duplicate = event("owner", "")
+    duplicate.message_id = "duplicate-image-id"
+    duplicate.message = SimpleNamespace(text="", filter_image=lambda: [object()])
+
+    asyncio.run(bot_module.on_private(duplicate))
+
+    chat.assert_awaited_once()
+    first.api.send_private_plain_text.assert_awaited_once()
+    duplicate.api.send_private_plain_text.assert_not_awaited()
+    from src.storage.db import connect
+    con = connect(bot_module.conversation_service.db_path)
+    try:
+        assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 0
+        assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 0
+        assert con.execute('SELECT count(*) FROM messages').fetchone()[0] == 2
+    finally:
+        con.close()

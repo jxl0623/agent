@@ -383,3 +383,24 @@ def test_custom_retention_and_timestamp_offsets(storage):
     assert datetime.fromisoformat(row['created_at']) == NOW
     assert datetime.fromisoformat(row['expires_at']) == NOW + timedelta(days=2)
     assert custom.cleanup_expired(NOW + timedelta(days=2)) == 1
+
+
+def test_update_description_fills_empty_fields_without_overwriting(storage):
+    con, store = storage
+    media_id = add(store, caption=None, ocr_text=None)
+
+    store.update_description('owner', media_id, '第一次描述', '第一次文字')
+    store.update_description('owner', media_id, '第二次描述', '第二次文字')
+
+    row = con.execute('SELECT caption,ocr_text FROM media WHERE id=?', (media_id,)).fetchone()
+    assert tuple(row) == ('第一次描述', '第一次文字')
+
+
+def test_update_description_fills_only_the_missing_field(storage):
+    con, store = storage
+    media_id = add(store, caption='已有描述', ocr_text=None)
+
+    store.update_description('owner', media_id, '新描述', '识别文字')
+
+    row = con.execute('SELECT caption,ocr_text FROM media WHERE id=?', (media_id,)).fetchone()
+    assert tuple(row) == ('已有描述', '识别文字')

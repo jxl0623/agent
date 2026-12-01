@@ -94,6 +94,8 @@ def test_mixed_text_and_images_keep_text_and_image_order(media_ingestor, tmp_pat
     assert result.text == '看这里，再看最后一张'
     assert [item.position for item in result.images] == [0, 1, 2]
     assert all(item.media_id is not None for item in result.images)
+    assert [item.data for item in result.images] == payloads
+    assert [item.mime for item in result.images] == ['image/png', 'image/jpeg', 'image/gif']
     rows = con.execute('SELECT path FROM media ORDER BY id').fetchall()
     assert [Path(row['path']).read_bytes() for row in rows] == payloads
     assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 0
@@ -429,3 +431,23 @@ def test_get_file_local_path_obeys_allowed_roots(media_ingestor, tmp_path):
     assert result.images[0].fallback == UNREADABLE_IMAGE
     assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 0
 
+
+
+def test_media_store_failure_is_reported_for_only_that_image(media_ingestor, tmp_path, monkeypatch):
+    con, store, ingestor = media_ingestor
+    source = tmp_path / 'valid.png'
+    source.write_bytes(PNG)
+
+    def fail_add(*args, **kwargs):
+        raise OSError('disk full')
+
+    monkeypatch.setattr(store, 'add', fail_add)
+    result = asyncio.run(ingestor.ingest(
+        SimpleNamespace(message=MockMessage(text='keep text', images=[image(file=str(source))])),
+        'owner', NOW,
+    ))
+
+    assert result.text == 'keep text'
+    assert result.images[0].fallback == UNREADABLE_IMAGE
+    assert result.images[0].data is None
+    assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 0

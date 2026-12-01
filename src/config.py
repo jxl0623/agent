@@ -67,6 +67,14 @@ class Config:
 
         self.reading_enabled = TypeAdapter(bool).validate_python(os.getenv('READING_ENABLED', 'true'))
 
+        default_media_root = ROOT_DIR / 'napcat_manual' / 'napcat' / 'cache'
+        configured_roots = tuple(
+            Path(item).expanduser()
+            for item in os.getenv('MEDIA_ALLOWED_ROOTS', '').split(os.pathsep)
+            if item.strip()
+        )
+        self.media_allowed_roots = configured_roots or (default_media_root,)
+
         # 唯一 owner：非 owner 私聊不触发 LLM
         self.owner_qq = os.getenv('OWNER_QQ', '').strip()
 

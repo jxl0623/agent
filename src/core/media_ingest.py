@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Awaitable, Callable
@@ -32,6 +32,8 @@ class ImageIngestResult:
     position: int
     media_id: int | None
     fallback: str | None = None
+    data: bytes | None = field(default=None, repr=False)
+    mime: str | None = None
 
 
 @dataclass(frozen=True)
@@ -196,7 +198,9 @@ class InboundMediaIngestor:
                 media_id = self.store.add(
                     user_id, None, position, data, mime, occurred_at,
                 )
-                results.append(ImageIngestResult(position, media_id))
+                results.append(ImageIngestResult(
+                    position, media_id, data=data, mime=mime,
+                ))
             except Exception:
                 results.append(ImageIngestResult(position, None, UNREADABLE_IMAGE))
         return InboundMediaResult(

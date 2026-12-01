@@ -97,6 +97,41 @@ class MediaStore:
             raise
         return media_id
 
+    def update_description(
+        self,
+        user_id: str,
+        media_id: int,
+        caption: str | None,
+        ocr_text: str | None,
+    ) -> None:
+        user_id = str(user_id).strip()
+        if not user_id or media_id <= 0:
+            raise ValueError('user_id and positive media_id are required')
+        if caption is None and ocr_text is None:
+            return
+        self._begin()
+        with self.con:
+            row = self.con.execute(
+                'SELECT m.caption,m.ocr_text FROM media m '
+                'JOIN users u ON u.id=m.user_id WHERE m.id=? AND u.qq=?',
+                (media_id, user_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError('media does not belong to this user')
+            current_caption = row['caption']
+            current_ocr = row['ocr_text']
+            next_caption = current_caption
+            next_ocr = current_ocr
+            if (not isinstance(current_caption, str) or not current_caption.strip()) and caption:
+                next_caption = caption
+            if (not isinstance(current_ocr, str) or not current_ocr.strip()) and ocr_text:
+                next_ocr = ocr_text
+            if next_caption == current_caption and next_ocr == current_ocr:
+                return
+            self.con.execute(
+                'UPDATE media SET caption=?, ocr_text=? WHERE id=?',
+                (next_caption, next_ocr, media_id),
+            )
     def link_message(self, user_id: str, message_id: int, media_id: int, position: int) -> None:
         user_id = str(user_id).strip()
         if not user_id or position < 0:
