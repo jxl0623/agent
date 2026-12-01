@@ -404,3 +404,107 @@ def test_update_description_fills_only_the_missing_field(storage):
 
     row = con.execute('SELECT caption,ocr_text FROM media WHERE id=?', (media_id,)).fetchone()
     assert tuple(row) == ('已有描述', '识别文字')
+
+
+@pytest.mark.parametrize(
+    ('caption', 'ocr_text', 'expected'),
+    [('图片描述', 'OCR 内容', '图片描述'), (None, 'OCR 内容', 'OCR 内容'), (None, None, '[图片]')],
+)
+def test_link_message_records_image_event_with_media_content(storage, caption, ocr_text, expected):
+    from datetime import date
+
+    from src.core.events import EventStore
+
+    con, store = storage
+    media_id = store.add('owner', None, 0, IMAGE, 'image/png', NOW,
+                         caption=caption, ocr_text=ocr_text)
+
+    store.link_message('owner', 1, media_id, 0)
+
+    rows = EventStore(con).for_date('owner', date(2026, 11, 28))
+    assert len(rows) == 1
+    event = rows[0]
+    assert (event['type'], event['content'], event['source_type'], event['source_id']) == (
+        'image', expected, 'media', media_id,
+    )
+    assert (event['date'], event['ts'], event['dedupe_key'], event['importance']) == (
+        '2026-11-28', '2026-11-28T10:00:00.000000Z',
+        f'media:{media_id}:message:1', 0.5,
+    )
+
+
+def test_repeated_link_is_idempotent_and_repairs_missing_event(storage):
+    con, store = storage
+    media_id = store.add('owner', None, 0, IMAGE, 'image/png', NOW)
+    store.link_message('owner', 1, media_id, 0)
+    store.link_message('owner', 1, media_id, 0)
+    assert con.execute('SELECT count(*) FROM daily_events WHERE type=\'image\'').fetchone()[0] == 1
+
+    with con:
+        con.execute('DELETE FROM daily_events WHERE type=\'image\'')
+    store.link_message('owner', 1, media_id, 0)
+
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 1
+    assert con.execute('SELECT count(*) FROM daily_events WHERE type=\'image\'').fetchone()[0] == 1
+
+
+def test_media_events_dedupe_by_message_not_position(storage):
+    con, store = storage
+    media_id = store.add('owner', None, 0, IMAGE, 'image/png', NOW)
+
+    store.link_message('owner', 1, media_id, 0)
+    store.link_message('owner', 1, media_id, 1)
+    store.link_message('owner', 2, media_id, 0)
+
+    rows = con.execute(
+        'SELECT dedupe_key FROM daily_events WHERE type=\'image\' ORDER BY dedupe_key'
+    ).fetchall()
+    assert [row['dedupe_key'] for row in rows] == [
+        f'media:{media_id}:message:1', f'media:{media_id}:message:2',
+    ]
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 3
+
+
+def test_image_event_failure_rolls_back_message_link(storage):
+    con, store = storage
+    media_id = store.add('owner', None, 0, IMAGE, 'image/png', NOW)
+    con.execute(
+        "CREATE TRIGGER reject_image_event BEFORE INSERT ON daily_events "
+        "WHEN NEW.type='image' BEGIN SELECT RAISE(ABORT, 'reject image event'); END"
+    )
+
+    with pytest.raises(sqlite3.IntegrityError, match='reject image event'):
+        store.link_message('owner', 1, media_id, 0)
+
+    assert con.execute('SELECT count(*) FROM message_media').fetchone()[0] == 0
+    assert con.execute('SELECT count(*) FROM daily_events WHERE type=\'image\'').fetchone()[0] == 0
+    assert not con.in_transaction
+
+
+def test_image_events_are_user_isolated_and_available_to_review_and_diary(storage):
+    from datetime import date
+
+    from src.core.events import EventStore
+    from src.jobs.bedtime import BedtimeReviewJob
+    from src.jobs.daily_writing import DailyWritingJob
+
+    con, store = storage
+    first = store.add('owner', None, 0, IMAGE, 'image/png', NOW, caption='第一张')
+    second = store.add('owner', None, 0, b'another image', 'image/png', NOW, caption='第二张')
+    other = store.add('other', None, 0, b'other user image', 'image/png', NOW, caption='其他用户')
+    store.link_message('owner', 1, first, 0)
+    store.link_message('owner', 2, second, 0)
+    store.link_message('other', 3, other, 0)
+
+    owner_events = EventStore(con).for_date('owner', date(2026, 11, 28))
+    other_events = EventStore(con).for_date('other', date(2026, 11, 28))
+    assert {event['source_id'] for event in owner_events} == {first, second}
+    assert {event['source_id'] for event in other_events} == {other}
+
+    db_path = con.execute('PRAGMA database_list').fetchone()[2]
+    _, review_candidates = BedtimeReviewJob(db_path, 'owner', None, None)._load(NOW, True)
+    _, diary_candidates = DailyWritingJob(db_path, 'owner', None)._load(
+        date(2026, 11, 28), NOW, True,
+    )
+    assert {event['source_id'] for event in review_candidates if event['type'] == 'image'} == {first, second}
+    assert {event['source_id'] for event in diary_candidates if event['type'] == 'image'} == {first, second}

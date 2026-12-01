@@ -1,9 +1,10 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 from pathlib import Path
 import sqlite3
 from tempfile import NamedTemporaryFile
 
+from src.core.events import EventStore
 from src.core.metrics import utc_text
 
 
@@ -132,6 +133,7 @@ class MediaStore:
                 'UPDATE media SET caption=?, ocr_text=? WHERE id=?',
                 (next_caption, next_ocr, media_id),
             )
+
     def link_message(self, user_id: str, message_id: int, media_id: int, position: int) -> None:
         user_id = str(user_id).strip()
         if not user_id or position < 0:
@@ -143,7 +145,8 @@ class MediaStore:
                 'WHERE m.id=? AND u.qq=?', (message_id, user_id),
             ).fetchone()
             media = self.con.execute(
-                'SELECT id FROM media WHERE id=? AND user_id=(SELECT id FROM users WHERE qq=?)',
+                'SELECT id,caption,ocr_text,created_at FROM media '
+                'WHERE id=? AND user_id=(SELECT id FROM users WHERE qq=?)',
                 (media_id, user_id),
             ).fetchone()
             if message is None or media is None:
@@ -155,10 +158,23 @@ class MediaStore:
             if linked is not None:
                 if linked['media_id'] != media_id:
                     raise ValueError('message position is already linked to different media')
-                return
-            self.con.execute(
-                'INSERT INTO message_media(message_id,media_id,position) VALUES (?,?,?)',
-                (message_id, media_id, position),
+            else:
+                self.con.execute(
+                    'INSERT INTO message_media(message_id,media_id,position) VALUES (?,?,?)',
+                    (message_id, media_id, position),
+                )
+
+            caption = media['caption']
+            ocr_text = media['ocr_text']
+            content = (caption if isinstance(caption, str) and caption.strip() else
+                       ocr_text if isinstance(ocr_text, str) and ocr_text.strip() else '[图片]')
+            created_at = datetime.fromisoformat(media['created_at'].replace('Z', '+00:00'))
+            if created_at.tzinfo is None or created_at.utcoffset() is None:
+                raise ValueError('media.created_at must be timezone-aware')
+            EventStore(self.con).record_event(
+                user_id, 'image', content, created_at.astimezone(timezone.utc),
+                'media', media_id, importance=0.5,
+                dedupe_key=f'media:{media_id}:message:{message_id}',
             )
 
     def for_message(self, user_id: str, message_id: int) -> list[sqlite3.Row]:
