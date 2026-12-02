@@ -167,6 +167,7 @@ async def on_private(event: PrivateMessageEvent):
                         channel_message_id,
                         vision_provider=vision_provider,
                         allowed_local_roots=config.media_allowed_roots,
+                        media_daily_limit=config.media_daily_limit,
                     )
                 else:
                     reply = await conversation_service.reply(user_id, message, channel_message_id)

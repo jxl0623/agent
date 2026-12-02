@@ -336,6 +336,7 @@ def test_private_image_dispatches_to_core_media_conversation(bot_module, monkeyp
     assert reply_with_media.await_args.args[1:3] == ("owner", incoming.message_id)
     assert reply_with_media.await_args.kwargs["vision_provider"] is bot_module.vision_provider
     assert reply_with_media.await_args.kwargs["allowed_local_roots"] == bot_module.config.media_allowed_roots
+    assert reply_with_media.await_args.kwargs["media_daily_limit"] == bot_module.config.media_daily_limit
     incoming.api.send_private_plain_text.assert_awaited_once_with("owner", "image reply")
 
 

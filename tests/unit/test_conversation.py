@@ -429,3 +429,285 @@ def test_allowed_roots_reject_external_image_path(db_path, tmp_path):
         assert con.execute("SELECT content FROM messages WHERE role='user'").fetchone()[0] == '[图片]'
     finally:
         con.close()
+
+
+
+def _seed_media(path, media_dir, count):
+    from io import BytesIO
+    from PIL import Image
+
+    con = connect(path)
+    try:
+        store = MediaStore(con, media_dir)
+        for index in range(count):
+            image_data = BytesIO()
+            Image.new('RGB', (1, 1), (index, 0, 0)).save(image_data, format='PNG')
+            store.add('u1', None, index, image_data.getvalue(), 'image/png', NOW)
+    finally:
+        con.close()
+
+
+def _write_large_test_image(path):
+    from PIL import Image
+
+    image_data = Image.new('RGB', (2000, 1000), 'red')
+    image_data.save(path, format='PNG')
+    return path.read_bytes()
+
+
+def test_media_daily_limit_with_room_processes_images(db_path, tmp_path):
+    paths = []
+    for index in range(2):
+        path = tmp_path / f'available-{index}.png'
+        path.write_bytes(PNG + bytes([index]))
+        paths.append(path)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(vision_output('第一张'), vision_output('第二张'))
+
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('看看', [image(path) for path in paths]),
+        'u1', 'limit-room', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media', media_daily_limit=2,
+    ))
+
+    assert len(vision.calls) == 2
+    assert '第一张' in llm.chat_with_context.await_args.args[0]
+    assert '第二张' in llm.chat_with_context.await_args.args[0]
+    con = connect(db_path)
+    try:
+        store = MediaStore(con, tmp_path / 'media')
+        assert store.count_created_on('u1', NOW.date()) == 2
+    finally:
+        con.close()
+
+
+def test_media_daily_limit_with_one_slot_leaves_rest_unprocessed(db_path, tmp_path, monkeypatch):
+    _seed_media(db_path, tmp_path / 'seed-media', 1)
+    paths = []
+    for index in range(3):
+        path = tmp_path / f'one-slot-{index}.png'
+        path.write_bytes(PNG + bytes([index]))
+        paths.append(path)
+    materialized = []
+    from src.core.media_ingest import InboundMediaIngestor
+    materialize = InboundMediaIngestor._materialize
+
+    async def track_materialize(self, event, segment):
+        materialized.append(segment.file)
+        return await materialize(self, event, segment)
+
+    monkeypatch.setattr(InboundMediaIngestor, '_materialize', track_materialize)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(vision_output('本次可处理'))
+
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('保留文字', [image(path) for path in paths]),
+        'u1', 'limit-one-slot', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media', media_daily_limit=2,
+    ))
+
+    prompt = llm.chat_with_context.await_args.args[0]
+    assert '保留文字' in prompt
+    assert '本次可处理' in prompt
+    assert '还有 2 张图片未处理' in prompt
+    assert '今日图片额度已用完' in prompt
+    assert len(vision.calls) == 1
+    assert materialized == [str(paths[0])]
+    con = connect(db_path)
+    try:
+        store = MediaStore(con, tmp_path / 'media')
+        assert store.count_created_on('u1', NOW.date()) == 2
+    finally:
+        con.close()
+
+
+def test_concurrent_image_messages_cannot_exceed_daily_limit(db_path, tmp_path):
+    paths = []
+    for index in range(2):
+        path = tmp_path / f'concurrent-{index}.png'
+        path.write_bytes(PNG + bytes([index]))
+        paths.append(path)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(vision_output())
+    service = service_with_clock(db_path, llm)
+
+    async def run_both():
+        await asyncio.gather(*(
+            service.reply_with_media(
+                media_event('', [image(path)]), 'u1', f'concurrent-{index}',
+                vision_provider=vision, allowed_local_roots=(tmp_path,),
+                media_dir=tmp_path / 'media', media_daily_limit=1,
+            )
+            for index, path in enumerate(paths)
+        ))
+
+    asyncio.run(run_both())
+
+    assert len(vision.calls) == 1
+    assert llm.chat_with_context.await_count == 2
+    con = connect(db_path)
+    try:
+        store = MediaStore(con, tmp_path / 'media')
+        assert store.count_created_on('u1', NOW.date()) == 1
+    finally:
+        con.close()
+
+
+def test_zero_image_quota_keeps_text_without_touching_images(db_path, tmp_path, monkeypatch):
+    _seed_media(db_path, tmp_path / 'seed-media', 1)
+    llm = llm_stub(result='reply')
+    vision = VisionStub()
+
+    async def forbidden_materialize(*_args):
+        raise AssertionError('quota exhausted images must not be downloaded')
+
+    monkeypatch.setattr('src.core.media_ingest.InboundMediaIngestor._materialize', forbidden_materialize)
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('这段文字要保留', [image(tmp_path / 'unread.png')]),
+        'u1', 'limit-zero-text', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media', media_daily_limit=1,
+    ))
+
+    prompt = llm.chat_with_context.await_args.args[0]
+    assert prompt.startswith('这段文字要保留')
+    assert '还有 1 张图片未处理' in prompt
+    assert '今日图片额度已用完' in prompt
+    assert not vision.calls
+    con = connect(db_path)
+    try:
+        assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 1
+        assert con.execute("SELECT content FROM messages WHERE role='user'").fetchone()[0] == '这段文字要保留'
+    finally:
+        con.close()
+
+
+def test_zero_image_quota_for_pure_image_keeps_placeholder(db_path, tmp_path, monkeypatch):
+    _seed_media(db_path, tmp_path / 'seed-media', 1)
+    llm = llm_stub(result='reply')
+    vision = VisionStub()
+
+    async def forbidden_materialize(*_args):
+        raise AssertionError('quota exhausted images must not be downloaded')
+
+    monkeypatch.setattr('src.core.media_ingest.InboundMediaIngestor._materialize', forbidden_materialize)
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('', [image(tmp_path / 'unread.png')]),
+        'u1', 'limit-zero-pure', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media', media_daily_limit=1,
+    ))
+
+    prompt = llm.chat_with_context.await_args.args[0]
+    assert prompt.startswith('[图片]')
+    assert '还有 1 张图片未处理' in prompt
+    assert '今日图片额度已用完' in prompt
+    assert not vision.calls
+    con = connect(db_path)
+    try:
+        assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 1
+        assert con.execute("SELECT content FROM messages WHERE role='user'").fetchone()[0] == '[图片]'
+    finally:
+        con.close()
+
+
+def test_duplicate_image_message_does_not_consume_quota_twice(db_path, tmp_path):
+    source = tmp_path / 'duplicate-quota.png'
+    source.write_bytes(PNG)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(vision_output())
+    service = service_with_clock(db_path, llm)
+
+    asyncio.run(service.reply_with_media(
+        media_event('', [image(source)]), 'u1', 'same-media-id',
+        vision_provider=vision, allowed_local_roots=(tmp_path,),
+        media_dir=tmp_path / 'media', media_daily_limit=1,
+    ))
+    with pytest.raises(DuplicateMessage):
+        asyncio.run(service.reply_with_media(
+            media_event('', [image(source)]), 'u1', 'same-media-id',
+            vision_provider=vision, allowed_local_roots=(tmp_path,),
+            media_dir=tmp_path / 'media', media_daily_limit=1,
+        ))
+
+    assert len(vision.calls) == 1
+    con = connect(db_path)
+    try:
+        store = MediaStore(con, tmp_path / 'media')
+        assert store.count_created_on('u1', NOW.date()) == 1
+    finally:
+        con.close()
+
+
+def test_cached_description_skips_vision_update_and_thumbnail(db_path, tmp_path, monkeypatch):
+    from src.core import conversation as conversation_module
+
+    source = tmp_path / 'cached.png'
+    original = _write_large_test_image(source)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(vision_output('已缓存描述', points=('已缓存要点',), ocr='已缓存 OCR'))
+    thumbnail_calls = []
+    update_calls = []
+    thumbnail = conversation_module.thumbnail_for_vision
+    update = MediaStore.update_description
+
+    def track_thumbnail(data):
+        thumbnail_calls.append(data)
+        return thumbnail(data)
+
+    def track_update(self, user_id, media_id, caption, ocr_text):
+        update_calls.append(media_id)
+        return update(self, user_id, media_id, caption, ocr_text)
+
+    monkeypatch.setattr(conversation_module, 'thumbnail_for_vision', track_thumbnail)
+    monkeypatch.setattr(MediaStore, 'update_description', track_update)
+    service = service_with_clock(db_path, llm)
+
+    asyncio.run(service.reply_with_media(
+        media_event('', [image(source)]), 'u1', 'cache-first', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+    first_call_count = len(thumbnail_calls)
+    asyncio.run(service.reply_with_media(
+        media_event('', [image(source)]), 'u1', 'cache-second', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+
+    assert len(vision.calls) == 1
+    assert first_call_count == 1 and len(thumbnail_calls) == 1
+    assert update_calls and len(update_calls) == 1
+    assert vision.calls[0][1] == 'image/jpeg'
+    assert vision.calls[0][0].startswith(b'\xff\xd8')
+    assert '已缓存描述' in llm.chat_with_context.await_args.args[0]
+    assert '已缓存 OCR' in llm.chat_with_context.await_args.args[0]
+    con = connect(db_path)
+    try:
+        row = con.execute('SELECT path FROM media').fetchone()
+        assert Path(row['path']).read_bytes() == original
+        assert MediaStore(con, tmp_path / 'media').count_created_on('u1', NOW.date()) == 1
+    finally:
+        con.close()
+
+
+def test_bad_image_thumbnail_falls_back_to_original_bytes(db_path, tmp_path, monkeypatch):
+    from src.core import conversation as conversation_module
+
+    logged = []
+    monkeypatch.setattr(conversation_module.logger, 'warning', lambda message, *args: logged.append((message, args)))
+    source = tmp_path / 'bad-thumbnail.png'
+    source.write_bytes(PNG)
+    llm = llm_stub(result='reply')
+    vision = VisionStub(vision_output())
+
+    asyncio.run(service_with_clock(db_path, llm).reply_with_media(
+        media_event('', [image(source)]), 'u1', 'bad-thumbnail', vision_provider=vision,
+        allowed_local_roots=(tmp_path,), media_dir=tmp_path / 'media',
+    ))
+
+    assert vision.calls[0][:2] == (PNG, 'image/png')
+    assert 'OSError' in str(logged)
+    assert PNG.decode('latin-1') not in str(logged)
+    con = connect(db_path)
+    try:
+        row = con.execute('SELECT path FROM media').fetchone()
+        assert Path(row['path']).read_bytes() == PNG
+    finally:
+        con.close()

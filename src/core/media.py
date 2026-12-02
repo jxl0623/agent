@@ -1,11 +1,11 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 import hashlib
 from pathlib import Path
 import sqlite3
 from tempfile import NamedTemporaryFile
 
 from src.core.events import EventStore
-from src.core.metrics import utc_text
+from src.core.metrics import SHANGHAI, utc_text
 
 
 DEFAULT_MEDIA_DIR = Path(__file__).resolve().parents[2] / 'data' / 'media'
@@ -97,6 +97,31 @@ class MediaStore:
                 target.unlink(missing_ok=True)
             raise
         return media_id
+
+    def count_created_on(self, user_id: str, day: date) -> int:
+        user_id = str(user_id).strip()
+        if not user_id:
+            raise ValueError('user_id is required')
+        start = datetime.combine(day, time.min, SHANGHAI).astimezone(timezone.utc)
+        end = start + timedelta(days=1)
+        row = self.con.execute(
+            'SELECT COUNT(*) FROM media m JOIN users u ON u.id=m.user_id '
+            'WHERE u.qq=? AND julianday(m.created_at)>=julianday(?) '
+            'AND julianday(m.created_at)<julianday(?)',
+            (user_id, utc_text(start), utc_text(end)),
+        ).fetchone()
+        return int(row[0])
+
+    def get_description(self, user_id: str, media_id: int) -> tuple[str | None, str | None] | None:
+        user_id = str(user_id).strip()
+        if not user_id or media_id <= 0:
+            raise ValueError('user_id and positive media_id are required')
+        row = self.con.execute(
+            'SELECT m.caption,m.ocr_text FROM media m '
+            'JOIN users u ON u.id=m.user_id WHERE m.id=? AND u.qq=?',
+            (media_id, user_id),
+        ).fetchone()
+        return (row['caption'], row['ocr_text']) if row is not None else None
 
     def update_description(
         self,

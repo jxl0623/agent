@@ -451,3 +451,19 @@ def test_media_store_failure_is_reported_for_only_that_image(media_ingestor, tmp
     assert result.images[0].fallback == UNREADABLE_IMAGE
     assert result.images[0].data is None
     assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 0
+
+
+def test_max_images_limits_download_and_counts_unprocessed(media_ingestor, tmp_path):
+    con, _, ingestor = media_ingestor
+    sources = []
+    for index in range(3):
+        source = tmp_path / f'quota-{index}.png'
+        source.write_bytes(b'\x89PNG\r\n\x1a\n' + bytes([index]))
+        sources.append(source)
+    event = SimpleNamespace(message=MockMessage(images=[image(file=str(path)) for path in sources]))
+
+    result = asyncio.run(ingestor.ingest(event, 'owner', NOW, max_images=1))
+
+    assert [item.position for item in result.images] == [0]
+    assert result.unprocessed_count == 2
+    assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 1

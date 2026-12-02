@@ -92,3 +92,21 @@ def test_media_allowed_roots_can_be_overridden(monkeypatch, tmp_path):
     roots = (tmp_path / 'first', tmp_path / 'second')
     monkeypatch.setenv('MEDIA_ALLOWED_ROOTS', os.pathsep.join(map(str, roots)))
     assert Config().media_allowed_roots == roots
+
+
+def test_media_daily_limit_defaults_to_twenty(monkeypatch):
+    monkeypatch.delenv('MEDIA_DAILY_LIMIT', raising=False)
+    assert Config().media_daily_limit == 20
+
+
+@pytest.mark.parametrize('value,expected', [('0', 0), ('7', 7)])
+def test_media_daily_limit_can_be_configured(monkeypatch, value, expected):
+    monkeypatch.setenv('MEDIA_DAILY_LIMIT', value)
+    assert Config().media_daily_limit == expected
+
+
+@pytest.mark.parametrize('value', ['-1', 'invalid'])
+def test_invalid_media_daily_limit_fails_fast(monkeypatch, value):
+    monkeypatch.setenv('MEDIA_DAILY_LIMIT', value)
+    with pytest.raises(ValueError):
+        Config()

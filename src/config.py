@@ -74,6 +74,9 @@ class Config:
             if item.strip()
         )
         self.media_allowed_roots = configured_roots or (default_media_root,)
+        self.media_daily_limit = int(os.getenv('MEDIA_DAILY_LIMIT', '20'))
+        if self.media_daily_limit < 0:
+            raise ValueError('MEDIA_DAILY_LIMIT must not be negative')
 
         # 唯一 owner：非 owner 私聊不触发 LLM
         self.owner_qq = os.getenv('OWNER_QQ', '').strip()

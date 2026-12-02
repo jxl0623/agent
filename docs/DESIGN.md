@@ -254,10 +254,11 @@ M1 召回验收：
 2. M2.5-3 每条消息最多处理 4 张；单图上限 10 MiB，仅接受 PNG/JPEG/WebP/GIF，网络下载超时 10 秒。
 3. URL 仅允许 HTTP(S)，解析并拒绝 localhost、私网、链路本地及其他非 global IP；最多跟随 5 次重定向，每跳重新校验。`file` 本地路径（含 file_id API 返回路径）必须 resolve 到显式允许根目录内；默认无允许根目录时拒绝读取。file_id 通过 `event.api.get_file(file_id)` 解析。
 4. 下载成功后按 `(user_id, hash)` 去重复用 `media` 行，以 `message_id=None` 写未关联媒体；重复消息在下载前丢弃。单图下载/存储失败只生成降级提示，不影响其他图片与原文。
-5. `InboundMediaIngestor` 返回已下载 bytes/mime，VisionProvider 直接复用，不重复下载；逐张视觉失败时保留其他图片结果与文本，超过 4 张说明未处理数量。
+5. `InboundMediaIngestor` 返回已下载 bytes/mime，VisionProvider 直接复用，不重复下载；逐张视觉失败时保留其他图片结果与文本。默认每条最多 4 张；每日 `MEDIA_DAILY_LIMIT`（默认 20）按用户上海日期限制新建 media 行，先用 `MediaStore.count_created_on` 计算余量，再把 `max_images` 传给 ingestor；超额图片计入 `unprocessed_count`，不下载、不存储、不调用视觉，聊天上下文说明剩余张数和额度耗尽，原始文字照常处理。
 6. M2.5-4 的 `VisionProvider.describe(image, mime, prompt)` 将图片 bytes 转为严格结构化 `VisionOutput`；仅接受 PNG/JPEG/WebP/GIF data URL，解析/schema 失败只修复重试一次，超时/API/非法输出抛 `VisionError`；返回延迟和可用 token 用量。M2.5-5 将 caption、要点和 OCR 临时加入 LLM 上下文，并只在 `media.caption`/`media.ocr_text` 为空时补写，不写入 user 消息正文。
 7. 图片-only user 消息正文保存 `[图片]` 或 `[图片 x N]`；有文字时保留原始文字。LLM 成功后 `add_turn` 写入 user/assistant，再逐张 `link_message`；LLM 失败不写 turn、不 link，已下载媒体保持未关联。link 失败只记录错误类型，不阻断回复。图片描述/OCR 不进入 user 消息正文。
 8. M2.5-6 在 `MediaStore.link_message` 的同一 SQLite 事务内写入 `message_media` 与 `daily_event`：`type=image`，`content=caption` 非空否则 OCR 非空否则 `[图片]`，`source_type=media`，`source_id=media_id`，`occurred_at=media.created_at`（UTC aware，`date` 按上海时区派生），`importance=0.5`，`dedupe_key=media:{media_id}:message:{message_id}`。同 media+message 的多个 position 只记一条事件；重复 link 会补写缺失事件；事件写入失败时 link 回滚。事件进入 `EventStore.for_date`，供回顾/日记候选使用；M2.5-5 已发送回复不因 link 失败而撤销。
+9. 同用户相同 hash 的 media 已有 caption 或 OCR 时，M2.5-5 从 `MediaStore.get_description` 复用到临时 LLM 上下文，不重复视觉调用、描述写回或缩略图转换。新图原始 bytes 仍写 `data/media/`；只在 VisionProvider 前由 Pillow 生成最长边 1568 px、保持比例的 RGB/JPEG 副本，透明区域铺白。缩略图转换异常只记录异常类型并回退原 bytes/mime。日志不写图片内容、caption、OCR、图片 URL 或密钥；`data/` 忽略规则保持不变，公开 demo 前脱敏图片及描述文本。
 
 > 环境验证备注：本机 Clash/TUN 会把域名解析到 `198.18.x.x`，当前 `_public_addresses` 的 `is_global` 校验会拒绝这类图片 URL；不放宽默认校验，也不默认允许 `198.18.x.x` 或私网。M2.5-5 离线接入已完成，真实 QQ 收图仍待 owner 验收：先确认 NapCat 的 `file`/`get_file` 是否提供可读本地路径；只有 URL 时，再由 owner 决定显式使用代理 `127.0.0.1:7890`，或保留失败降级。
 

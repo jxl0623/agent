@@ -172,14 +172,16 @@ class InboundMediaIngestor:
         self.allowed_local_roots = tuple(Path(root).resolve() for root in allowed_local_roots)
 
     async def ingest(
-        self, event: Any, user_id: str, occurred_at: datetime,
+        self, event: Any, user_id: str, occurred_at: datetime, *, max_images: int = MAX_IMAGES,
     ) -> InboundMediaResult:
+        if not isinstance(max_images, int) or isinstance(max_images, bool) or not 0 <= max_images <= MAX_IMAGES:
+            raise ValueError(f'max_images must be between 0 and {MAX_IMAGES}')
         message = getattr(event, 'message', None)
         text = getattr(message, 'text', None)
         if not isinstance(text, str):
             text = getattr(event, 'raw_message', '') or ''
         segments = message.filter_image() if message is not None else []
-        accepted = segments[:MAX_IMAGES]
+        accepted = segments[:max_images]
         results = []
         for position, segment in enumerate(accepted):
             try:
@@ -206,7 +208,7 @@ class InboundMediaIngestor:
         return InboundMediaResult(
             text=text,
             images=tuple(results),
-            unprocessed_count=max(0, len(segments) - MAX_IMAGES),
+            unprocessed_count=max(0, len(segments) - len(accepted)),
         )
 
     async def _materialize(self, event: Any, segment: Any) -> tuple[bytes, str | None, Any]:

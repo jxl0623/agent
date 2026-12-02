@@ -1,6 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import base64
 import hashlib
 from pathlib import Path
@@ -508,3 +508,40 @@ def test_image_events_are_user_isolated_and_available_to_review_and_diary(storag
     )
     assert {event['source_id'] for event in review_candidates if event['type'] == 'image'} == {first, second}
     assert {event['source_id'] for event in diary_candidates if event['type'] == 'image'} == {first, second}
+
+
+
+def test_count_created_on_uses_shanghai_day_and_is_user_scoped(storage):
+    _, store = storage
+    before_midnight = datetime(2026, 11, 28, 15, 59, 59, tzinfo=timezone.utc)
+    shanghai_midnight = datetime(2026, 11, 28, 16, 0, tzinfo=timezone.utc)
+    store.add('owner', None, 0, b'before midnight', 'image/png', before_midnight)
+    store.add('owner', None, 1, b'after midnight', 'image/png', shanghai_midnight)
+    store.add('other', None, 0, b'other user', 'image/png', shanghai_midnight)
+
+    assert store.count_created_on('owner', date(2026, 11, 28)) == 1
+    assert store.count_created_on('owner', date(2026, 11, 29)) == 1
+    assert store.count_created_on('other', date(2026, 11, 29)) == 1
+    assert store.count_created_on('other', date(2026, 11, 28)) == 0
+
+
+def test_duplicate_hash_does_not_increase_created_media_count(storage):
+    _, store = storage
+    first_day = datetime(2026, 11, 28, 16, tzinfo=timezone.utc)
+    next_day = first_day + timedelta(days=1)
+    first = store.add('owner', None, 0, IMAGE, 'image/png', first_day)
+    duplicate = store.add('owner', None, 1, IMAGE, 'image/png', next_day)
+
+    assert duplicate == first
+    assert store.count_created_on('owner', date(2026, 11, 29)) == 1
+    assert store.count_created_on('owner', date(2026, 11, 30)) == 0
+
+
+def test_get_description_is_user_scoped(storage):
+    _, store = storage
+    media_id = store.add('owner', None, 0, IMAGE, 'image/png', NOW,
+                         caption='缓存描述', ocr_text='图片文字')
+
+    assert store.get_description('owner', media_id) == ('缓存描述', '图片文字')
+    assert store.get_description('other', media_id) is None
+    assert store.get_description('owner', media_id + 100) is None

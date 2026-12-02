@@ -6,9 +6,9 @@
 | 项 | 值 |
 |---|---|
 | 版本 | v2.0 |
-| 更新 | 2026-12-01 |
+| 更新 | 2026-12-02 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 验收延后；M2.5-1～6 离线实现已完成；M2.5-5 图片聊天已接入；M2.5-6 provenance 已完成，随本次提交；真实 QQ/URL 验收待 owner；M2.5-7 未开始；M2-7～M2-12 已在隔离分支实现** |
+| 当前第一优先 | **M2-6 验收延后；M2.5-1～7 离线实现已完成；M2.5-5 图片聊天已接入；真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -101,8 +101,8 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.5-3 | 入站图片解析 + 下载：文本+图片混合、多图上限、大小/格式限制 | M2.5-1 | ≤4 张；超限/超大小/下载失败有兜底；测试通过 | `[x]` 2026-11-30：离线实现和验证完成；独立解析/下载并存为未关联 media，file_id 使用 `event.api.get_file(file_id)`，URL 拒绝非 global IP 且最多 5 次重定向逐跳校验，本地路径必须命中显式 `allowed_local_roots`；不写 messages、不接聊天路径。`link_message` 正常/幂等/position 冲突/用户隔离测试通过；全量 514 passed、2 skipped。真实 QQ 收图及 URL 环境验证留待 M2.5-5。 |
 | M2.5-4 | `providers/vision.py`：caption + OCR/要点 JSON | M2.5-1 | JSON schema 通过；超时/失败降级；记录延迟/成本 | `[x]` 2026-11-30：新增 `VisionProvider.describe(image, mime, prompt)`；OpenAI 兼容 data URL；严格 Pydantic schema（中文 caption 1–500 字、1–5 条要点、OCR 可空）；解析/schema 失败仅修复重试 1 次，超时/API/非法输出统一 `VisionError`；记录总延迟和可用 token 用量；18 项离线 mock 测试、全量 532 passed/2 skipped、compileall 通过。未调用真实 yyapi，未接聊天或 MediaStore。
 | M2.5-5 | 视觉理解接入聊天：结合上下文回复，不机械描述 | M2.5-2、M2.5-3、M2.5-4、M1-5 | 回复结合图片内容；单图失败降级且不影响其他图片/文字；LLM 成功后关联媒体；caption/OCR 仅补写空字段。真机先确认 NapCat 的 `file`/`get_file` 是否给本地路径；只有 URL 时，再由 owner 决定显式使用代理 `127.0.0.1:7890` 或保留降级，不放宽默认公网 IP 校验 | `[x]` 2026-12-01：隔离分支聊天接入及离线验证完成；原始文字/图片占位写入 user turn，视觉结果仅进临时 LLM 上下文与 media 空字段；成功 add_turn 后 link。全量 550 passed、2 skipped，compileall 通过。已于 `ed8fb3e` 提交，未部署；真实 QQ、image file_id 和 Clash/TUN URL 验收待 owner。 |
-| M2.5-6 | 图片事件：每个 `message_media` link 写 `daily_event`（`dedupe_key=media:{media_id}:message:{message_id}`）；进入回顾/日记 | M2.5-5、M2-7 | 同图多消息事件不重复；回顾/日记 `source_event_ids` 能追到 media；可检索；不虚构 | `[x]` 2026-12-01：`MediaStore.link_message` 在同一事务写 link 与图片事件；按 caption→OCR→`[图片]` 生成 provenance，UTC 时间及上海日期正确；重复 link 可补写缺失事件，同 message 多 position 幂等；7 项新增离线测试，全量 557 passed、2 skipped，compileall 通过。随本次提交；真实 QQ/URL 验收待 owner。 |
-| M2.5-7 | 隐私 / 成本 / 测试：每日上限、降采样、缓存、脱敏 | M2.5-5 | 每日图片上限；原图不入仓库；公开 demo 脱敏；测试通过 | `[ ]` |
+| M2.5-6 | 图片事件：每个 `message_media` link 写 `daily_event`（`dedupe_key=media:{media_id}:message:{message_id}`）；进入回顾/日记 | M2.5-5、M2-7 | 同图多消息事件不重复；回顾/日记 `source_event_ids` 能追到 media；可检索；不虚构 | `[x]` 2026-12-01：`MediaStore.link_message` 在同一事务写 link 与图片事件；按 caption→OCR→`[图片]` 生成 provenance，UTC 时间及上海日期正确；重复 link 可补写缺失事件，同 message 多 position 幂等；7 项新增离线测试，全量 557 passed、2 skipped，compileall 通过。已于 `ada0f3e` 提交；真实 QQ/URL 验收待 owner。 |
+| M2.5-7 | 隐私 / 成本 / 测试：每日上限、降采样、缓存、脱敏 | M2.5-5 | 每日图片上限；原图不入仓库；公开 demo 脱敏；测试通过 | `[x]` 2026-12-02：新增 `MEDIA_DAILY_LIMIT`（默认 20，按用户上海日期统计新建 media 行）；`max_images` 按剩余额度截断，超额不下载/存储/视觉，保留文字并在临时上下文说明。重复 hash 复用 caption/OCR；Pillow 13.0.0 将视觉副本限制为最长边 1568 px、RGB/JPEG，透明处白底，失败回退原图；原图仍存 `data/media/` 且忽略规则未变。新增 20 项离线测试；全量 577 passed、2 skipped，compileall 通过。随本次提交；真实 QQ/URL 验收仍待 owner。
 
 ### M2.6 — 工具调用 v1（四个安全模块）
 
@@ -162,7 +162,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2-6 验收被睡眠/连接器中断 | 连续两天自动投递证据不足，不能按连续在线观察 | 先确认 NapCat/QQ 连接器与机器人在线，再重新开始连续两天观察；手动 `/news` 不计入自动验收 | owner |
 | M2-6 验收延后 | 底座问题可能晚发现；M2.5/M2.6 堆在未验收的早报链路上 | 设检查点：M2.5+M2.6 离线完成后停止新功能，做真机验收；单日观察/手动投递不算完成 | owner/AI |
 | 隔离分支未合并/未部署 | 运行实例 `130aed9` 没有 M2-7～M2-12 能力；003–007 未应用到正式库 | 保持隔离开发；M2-6 验收完成后由 owner 决定合并、迁移和部署 | owner |
-| 隔离能力仅离线验证 | 真实 LLM 内容一致性、真实 QQ 投递、正式库迁移均未验收 | 合并前逐项真机/抽检；不要把 557 passed、2 skipped 的离线测试当作真机验收 | owner/AI |
+| 隔离能力仅离线验证 | 真实 LLM 内容一致性、真实 QQ 投递、正式库迁移均未验收 | 合并前逐项真机/抽检；不要把 577 passed、2 skipped 的离线测试当作真机验收 | owner/AI |
 | QQ 风控/封号 | 机器人离线 | 低频主动、安静时段、不公开账号、小号测试 | owner |
 
 ---
