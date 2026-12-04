@@ -322,22 +322,15 @@ M1 召回验收：
 
 ### 5.7 工具循环（v1）
 
-M2.6-2 已在隔离开发分支实现纯内存工具注册契约；Agent 循环、业务工具、审计及 bot 接入尚未实现。
+M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_calls` 审计；业务工具及最终聊天/bot 接入尚未实现。
 
-- `ToolContext` 为一次调用提供 user_id、is_owner、aware `now`、channel、channel_message_id 与 dry_run；`ToolResult` 仅承载文本结果。
-- 每个 `ToolSpec` 声明符合命名规则的唯一名称、非空描述、Pydantic 参数模型、handler、owner_only 与 enabled。注册时要求参数模型 `ConfigDict(extra="forbid", strict=True)`，JSON Schema 必须是 object 且 `additionalProperties=false`；注册表只保存在内存，不读写数据库。
-- `ToolRegistry` 按注册顺序持有定义。模型 schema 只包含 enabled 且当前身份可见的工具；非 owner 看不到 owner_only 工具。解析/执行前仍须 resolve：依次检查存在、enabled、owner 权限，不能把 schema 过滤当作权限边界。
-- 参数 JSON 字符串或对象统一经 strict Pydantic 校验；未知、停用、越权和参数错误使用带稳定 code 的 `ToolError`。错误文本不得包含参数内容。
-- 后续业务工具各自放在 `src/tools/<tool_name>.py`，注册表不执行 handler。Fake handler 只用于测试。
-
-1. 构造 messages + tool schemas（只暴露 owner 可用工具）。
-2. LLM 返回文本或 `tool_calls`。
-3. 校验参数（Pydantic）；非法参数作为 tool error 回传，不执行。
-4. 执行工具；写 `tool_calls` 审计；结果作为 `role=tool` 回传。
-5. 循环最多 5 轮；超限返回兜底。
-6. 写操作落库：`memo_create` 写 `memos`；`reminder_create` 写 `reminders`（`status`/`idem_key`）并由 outbox 触发；note 写 `knowledge_notes` 并带 `source_type/source_id`；工具动作进入 `daily_events`。v1 不含 shell/文件写。
-7. 工具失败/超时：回传错误，让模型解释或降级。
-
+- `ToolContext` 为一次调用提供 user_id、is_owner、aware `now`、channel、channel_message_id 与 dry_run；循环按注入时钟更新本轮执行上下文。`ToolResult` 只承载文本。
+- `ToolSpec` 描述参数模型、handler、owner_only 与 enabled。`ToolRegistry` 保持注册顺序；仅将 enabled 且当前身份可用的 schema 交给 provider。每个调用仍需 resolve 检查存在、启用状态和 owner 权限，之后以 strict Pydantic 校验参数；schema 过滤不代替权限 gate。
+- `ToolCallingProvider` 接收 messages 与工具 schema，并返回文本、原始参数 JSON 字符串、工具调用 ID/name 和 finish reason。OpenAI 兼容适配器使用传入 client，关闭重试并设 30 秒超时；有工具时使用 `tool_choice=auto`，无工具时省略工具字段。provider 错误只暴露异常类型。
+- 每次 provider 请求最多 5 轮。每个返回的工具调用先写 `running` 审计，再解析/拒绝或执行；多调用按返回顺序串行处理，按 call ID 回传 `role=tool`。成功、执行异常、非法参数、越权、停用、未知工具和轮数超限分别记录稳定状态；无效参数、越权和停用工具不执行。handler 异常只保存异常类型并向模型回传安全错误文本。
+- `ToolAuditStore` 复用既有 `tool_calls` 表，不增加迁移、不写 `messages`；每次 start/finish 使用独立 SQLite 连接和提交，handler await 期间不持有数据库事务。本轮 `message_id` 固定为 NULL；`args` 与 `result` 最长 4000 字符，超长明确截断。审计开始失败阻止执行，结束失败向上抛出。
+- 第 5 次 provider 请求若仍返回工具调用，不执行工具；逐个记录 `limit` 并返回固定兜底“工具调用次数太多，我先停一下。”，不进行第 6 次请求。纯文本非空时直接返回；空文本抛 `empty_response`。
+- 后续业务工具各自放在 `src/tools/<tool_name>.py`；本轮没有生产业务工具或 bot 接入，fake provider/handler 仅用于测试。
 ### 5.8 每日阅读与兴趣选择 v0（M2-10）
 
 - 仅在隔离开发版实现，未部署。`READING_ENABLED` 默认 true、使用现有配置 bool 校验；false 时不注册 21:00 Cron，直接调用（含 dry-run）也不访问库/网络/模型。不增加 QQ 命令、发送、依赖或迁移。

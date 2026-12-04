@@ -1,9 +1,10 @@
-"""LLM contracts and structured calls; chat still uses src.llm.client."""
+"""LLM provider contracts for tool-calling conversations."""
 
 import json
 import re
 from collections.abc import Callable
-from typing import Protocol, TypeVar
+from dataclasses import dataclass
+from typing import Any, Protocol, TypeVar
 
 from openai import AsyncOpenAI
 from pydantic import BaseModel
@@ -11,6 +12,72 @@ from pydantic import BaseModel
 
 class LLMProvider(Protocol):
     async def chat(self, messages: list[dict[str, str]]) -> str: ...
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    id: str
+    name: str
+    arguments: str
+
+
+@dataclass(frozen=True)
+class ToolCompletion:
+    content: str | None
+    tool_calls: tuple[ToolCall, ...]
+    finish_reason: str | None = None
+
+
+class ToolProviderError(RuntimeError):
+    """A provider failure with no response or request content attached."""
+
+    def __init__(self, error_type: str):
+        self.error_type = error_type
+        super().__init__(error_type)
+
+
+class ToolCallingProvider(Protocol):
+    async def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> ToolCompletion: ...
+
+
+class OpenAIToolProvider:
+    def __init__(self, client: AsyncOpenAI, model: str):
+        self.client = client.with_options(max_retries=0, timeout=30)
+        self.model = model
+
+    async def complete(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+    ) -> ToolCompletion:
+        request: dict[str, Any] = {"model": self.model, "messages": messages}
+        if tools:
+            request["tools"] = tools
+            request["tool_choice"] = "auto"
+        try:
+            response = await self.client.chat.completions.create(**request)
+            choice = response.choices[0]
+            message = choice.message
+            raw_calls = getattr(message, "tool_calls", None) or ()
+            tool_calls = tuple(
+                ToolCall(
+                    id=call.id,
+                    name=call.function.name,
+                    arguments=call.function.arguments,
+                )
+                for call in raw_calls
+            )
+            return ToolCompletion(
+                content=getattr(message, "content", None),
+                tool_calls=tool_calls,
+                finish_reason=getattr(choice, "finish_reason", None),
+            )
+        except Exception as exc:
+            raise ToolProviderError(type(exc).__name__) from None
 
 
 Model = TypeVar('Model', bound=BaseModel)
