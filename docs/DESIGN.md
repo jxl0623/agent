@@ -322,6 +322,14 @@ M1 召回验收：
 
 ### 5.7 工具循环（v1）
 
+M2.6-2 已在隔离开发分支实现纯内存工具注册契约；Agent 循环、业务工具、审计及 bot 接入尚未实现。
+
+- `ToolContext` 为一次调用提供 user_id、is_owner、aware `now`、channel、channel_message_id 与 dry_run；`ToolResult` 仅承载文本结果。
+- 每个 `ToolSpec` 声明符合命名规则的唯一名称、非空描述、Pydantic 参数模型、handler、owner_only 与 enabled。注册时要求参数模型 `ConfigDict(extra="forbid", strict=True)`，JSON Schema 必须是 object 且 `additionalProperties=false`；注册表只保存在内存，不读写数据库。
+- `ToolRegistry` 按注册顺序持有定义。模型 schema 只包含 enabled 且当前身份可见的工具；非 owner 看不到 owner_only 工具。解析/执行前仍须 resolve：依次检查存在、enabled、owner 权限，不能把 schema 过滤当作权限边界。
+- 参数 JSON 字符串或对象统一经 strict Pydantic 校验；未知、停用、越权和参数错误使用带稳定 code 的 `ToolError`。错误文本不得包含参数内容。
+- 后续业务工具各自放在 `src/tools/<tool_name>.py`，注册表不执行 handler。Fake handler 只用于测试。
+
 1. 构造 messages + tool schemas（只暴露 owner 可用工具）。
 2. LLM 返回文本或 `tool_calls`。
 3. 校验参数（Pydantic）；非法参数作为 tool error 回传，不执行。
