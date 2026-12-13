@@ -176,7 +176,7 @@ migrate(con) -> int                        # schema_version，幂等
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
 - 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
-- 隔离开发分支当前为 migrations 001–008（schema v8）：008 新增 `reminders` 表；迁移与 4A 创建存储仅在临时 SQLite 验证，尚未部署至正在验收的实例。007 将 `media` 改为 `UNIQUE(user_id, hash)` 并新增 `message_media`。提醒发送及状态联动留待 M2.6-4B。正式库版本以只读核对为准。
+- 隔离开发分支当前为 migrations 001–008（schema v8）：008 新增 `reminders` 表；迁移及提醒创建、outbox 发送、状态联动仅在临时 SQLite 验证，尚未部署至正在验收的实例。007 将 `media` 改为 `UNIQUE(user_id, hash)` 并新增 `message_media`。正式库版本以只读核对为准。
 - 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
 
@@ -210,7 +210,8 @@ migrate(con) -> int                        # schema_version，幂等
 - `media` 去重按 `(user_id, hash)`：同用户同图复用一行，不同用户不共享；原图过期只删文件，保留 caption/OCR 与 `message_media` 链接；同 hash 再次出现可重新物化文件。
 - migration 007 重建 `media` 表以施加 `UNIQUE(user_id, hash)`，保留所有旧行及 `media.message_id` 值，并为非空旧 `message_id` 回填 `message_media`（按每条消息的旧媒体 id 顺序分配 position）；多消息关联以 `message_media` 为准，旧 `media.message_id` 暂保留兼容。迁移同时重建 media FTS 索引。迁移脚本在临时库验证 v1–v6→v7、备份、失败回滚与重复迁移；未运行于正式库。
 - `MemoStore.add` 只写 `memos` 的 `user_id/content/created_at`；内容去首尾空白并限制为 1–500 字，`due_at` 保持 NULL、`status` 使用默认值，不写 deprecated 字段，也不创建事件或 outbox。v1 的 `memos.due_at/status` 已标记 deprecated，不再写入/读取。
-- migration 008 创建 `reminders`，包含用户、内容、UTC aware ISO `due_at`、状态、幂等键、创建/更新时间及可空 `sent_at`；状态限制为 `pending/sent/missed/cancelled/done`，并有 `UNIQUE(user_id, idem_key)` 与 `(user_id,status,due_at)` 索引。`ReminderStore.create` 将去首尾空白后的 content 与 UTC `due_at` 规范化后以 SHA-256 生成稳定 `idem_key`，在 `BEGIN IMMEDIATE` 中用 `ON CONFLICT DO NOTHING` 保证并发幂等；仅写入 pending、sent_at=NULL 的新行。
+- migration 008 创建 `reminders`，包含用户、内容、UTC aware ISO `due_at`、状态、幂等键、创建/更新时间及可空 `sent_at`；状态限制为 `pending/sent/missed/cancelled/done`，并有 `UNIQUE(user_id, idem_key)` 与 `(user_id,status,due_at)` 索引。`ReminderStore.create` 将去首尾空白后的 content 与 UTC `due_at` 规范化后以 SHA-256 生成稳定 `idem_key`，在 `BEGIN IMMEDIATE` 中用 `ON CONFLICT DO NOTHING` 保证并发幂等；仅写入 pending、sent_at=NULL 的新行。`ReminderService` 负责把仍为 pending 的提醒入队为 `kind=reminder`，payload 为提醒文本和 reminder id，outbox 幂等键使用 `reminder_key(reminder_id, due_at)`；重复创建只复用已有 outbox。
+- `ReminderService.cancel/complete` 只允许 owner 作用于自己的提醒：pending 可变为 cancelled/done，sent 可变为 done；对应 outbox 为 pending/failed 时先取消，sending/sent 不静默覆盖，cancelled/done/missed 不再改变。`OutboxService` 在同一事务把 reminder outbox 的 sent 同步为 reminder sent，把 missed/skipped 同步为 reminder missed，并只更新仍为 pending 的 reminder；非法 payload 或缺失 reminder 行 no-op。4A 不接 outbox，4B 完成创建、发送和状态联动；不接最终聊天。
 - 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries（M2-9）、006 dreams（M2-11）、007 media/message_media（M2.5-2）、008 reminders（M2.6-4A）；003–008 仅隔离/临时库验证。不要在已发布迁移上直接改。
 
 检索：
@@ -322,7 +323,7 @@ M1 召回验收：
 
 ### 5.7 工具循环（v1）
 
-M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_calls` 审计；M2.6-4A 增加备忘/提醒存储及两个 owner-only 创建工具。提醒发送/状态联动、其他业务工具及最终聊天/bot 接入尚未实现。
+M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_calls` 审计；M2.6-4A/4B 增加备忘/提醒存储、两个 owner-only 创建工具、ReminderService 和提醒 outbox 状态联动。其他业务工具及最终聊天/bot 接入尚未实现。
 
 - `ToolContext` 为一次调用提供 user_id、is_owner、aware `now`、channel、channel_message_id 与 dry_run；循环按注入时钟更新本轮执行上下文。`ToolResult` 只承载文本。
 - `ToolSpec` 描述参数模型、handler、owner_only 与 enabled。`ToolRegistry` 是纯内存注册表，不读取配置或数据库，不执行 handler；注册名全局唯一且按注册顺序保存。参数模型须为 strict Pydantic object 且禁止额外字段。registry 仅将 enabled 且当前身份可用的 schema 交给 provider；每次调用仍需 resolve 检查存在、启用状态和 owner 权限，之后校验参数；schema 过滤不代替权限 gate。
@@ -330,7 +331,7 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 - 每次 provider 请求最多 5 轮。每个返回的工具调用先写 `running` 审计，再解析/拒绝或执行；多调用按返回顺序串行处理，按 call ID 回传 `role=tool`。成功、执行异常、非法参数、越权、停用、未知工具和轮数超限分别记录稳定状态；无效参数、越权和停用工具不执行。handler 异常只保存异常类型并向模型回传安全错误文本。
 - `ToolAuditStore` 复用既有 `tool_calls` 表，不增加迁移、不写 `messages`；每次 start/finish 使用独立 SQLite 连接和提交，handler await 期间不持有数据库事务。本轮 `message_id` 固定为 NULL；`args` 与 `result` 最长 4000 字符，超长明确截断。审计开始失败阻止执行，结束失败向上抛出。
 - 第 5 次 provider 请求若仍返回工具调用，不执行工具；逐个记录 `limit` 并返回固定兜底“工具调用次数太多，我先停一下。”，不进行第 6 次请求。纯文本非空时直接返回；空文本抛 `empty_response`。
-- 业务工具各自放在 `src/tools/<tool_name>.py`。M2.6-4A 的 `memo_create`/`reminder_create` 只调用注入的 Store；dry-run 不写库，工具不直接写 SQL、不导入 config/bot_main。4A 未接入工具循环、ConversationService 或 bot，fake provider/handler 仅用于测试。
+- 业务工具各自放在 `src/tools/<tool_name>.py`。M2.6-4A/4B 的 `memo_create`/`reminder_create` 调用注入的 Store/ReminderService；dry-run 不写库，工具不直接写 SQL、不导入 config/bot_main。4A/4B 未接入工具循环、ConversationService 或 bot，fake provider/handler 仅用于测试。
 ### 5.8 每日阅读与兴趣选择 v0（M2-10）
 
 - 仅在隔离开发版实现，未部署。`READING_ENABLED` 默认 true、使用现有配置 bool 校验；false 时不注册 21:00 Cron，直接调用（含 dry-run）也不访问库/网络/模型。不增加 QQ 命令、发送、依赖或迁移。

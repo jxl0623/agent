@@ -6,7 +6,8 @@ import pytest
 from pydantic import ConfigDict
 
 from src.core.memos import MemoStore
-from src.core.reminders import ReminderStore
+from src.core.outbox import OutboxService
+from src.core.reminders import ReminderService, ReminderStore
 from src.storage.db import connect, migrate
 from src.tools import ToolContext, ToolError, ToolRegistry
 from src.tools.memo_create import MemoCreateArgs, build_spec as build_memo_spec
@@ -32,9 +33,15 @@ def counts(path):
 
 
 def build_registry(path):
+    async def send_text(user_id, text):
+        raise AssertionError("unexpected send")
+
     registry = ToolRegistry()
     registry.register(build_memo_spec(MemoStore(path)))
-    registry.register(build_reminder_spec(ReminderStore(path)))
+    reminder_service = ReminderService(
+        ReminderStore(path), OutboxService(path, send_text, clock=lambda: NOW)
+    )
+    registry.register(build_reminder_spec(reminder_service))
     return registry
 
 
@@ -89,6 +96,7 @@ def test_reminder_tool_creates_reminder_and_returns_time(tmp_path):
     assert "id=" in result.content
     assert "2026-12-05T04:00:00.000000Z" in result.content
     assert counts(path)["reminders"] == 1
+    assert counts(path)["outbox"] == 1
 
 
 def test_both_tool_dry_runs_return_previews_without_writes(tmp_path):
@@ -162,3 +170,17 @@ def test_tool_files_do_not_import_runtime_config_or_call_outbox(tmp_path):
         assert "src.core.outbox" not in source
         assert "httpx" not in source
         assert "AsyncOpenAI" not in source
+
+
+def test_reminder_tool_duplicate_call_enqueues_once(tmp_path):
+    path = make_db(tmp_path)
+    registry = build_registry(path)
+    arguments = '{"content":"meeting","due_at":"2026-12-05T04:00:00Z"}'
+
+    first = call(registry, "reminder_create", arguments)
+    second = call(registry, "reminder_create", arguments)
+
+    assert "提醒已创建" in first.content
+    assert "提醒已创建" in second.content
+    assert counts(path)["reminders"] == 1
+    assert counts(path)["outbox"] == 1

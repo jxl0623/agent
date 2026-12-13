@@ -8,7 +8,7 @@
 | 版本 | v2.0 |
 | 更新 | 2026-12-07 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 连续两天真机验收已完成；M2.5-1～7 离线实现已完成，真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现；M2.6-4B 待开始** |
+| 当前第一优先 | **M2-6 连续两天真机验收已完成；M2.5-1～7 离线实现已完成，真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现；M2.6-4 已完成，下一步为 M2.6-5** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -111,7 +111,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.6-1 | Spike：yyapi `tools`/`tool_calls`/多工具调用 | M0-3、M1-5 | 10 次 ≥9 次返回合法 `tool_calls`；多工具可用；不支持则定 JSON action 降级 | `[x]` 2026-12-03：真实 yyapi 10/10 单工具合法；多工具 2/2 合法；tool 结果回传后得到最终文本；共 12 次请求、无错误。详见 `docs/spikes/M2.6-1_tool_calls_spike.md`。仅 API spike，生产工具循环未实现。 |
 | M2.6-2 | 工具注册表 + Pydantic 参数 + 权限/启停契约；一工具一文件 | M1-1 | registry 可注册/查找/启停；参数校验；单测通过 | `[x]` 2026-12-04：新增 `src/tools/{__init__,contracts,registry}.py` 与 36 项注册表测试；全量 613 passed、2 skipped；compileall、diff check 通过。仅契约/注册表，无业务工具或 bot 接入。 |
 | M2.6-3 | Agent 工具循环 + owner gate + `tool_calls` 审计 | M2.6-1、M2.6-2、M1-5 | 最多 5 轮；每次调用有审计；工具错误回传；不死循环 | `[x]` 2026-12-04：新增 `src/core/tool_audit.py`、`src/core/tool_loop.py`、provider tool calling 契约及 21 项离线测试；全量 634 passed、2 skipped；compileall、diff check 通过。无业务工具或 bot 接入。 |
-| M2.6-4 | 模块 A：备忘/提醒；migration 新增 `reminders` 表（`status ∈ {pending,sent,missed,cancelled,done}`；`UNIQUE(user_id,idem_key)`）；`memo_create` 只写 `memos`；`reminder_create` 写 `reminders` | M2.6-2、M1-12、M2-4 | 创建幂等；到点 outbox；`sent/missed/cancelled/done` 状态正确；outbox `idem_key=reminder_id + due_at`；不占社交额度、不受 90 分钟间隔；受单独提醒上限；安静时段例外/关闭时顺延；owner-only | `[~]` 2026-12-05：4A 表/存储/创建工具离线完成；outbox 发送与状态联动待 4B。新增 30 项测试；全量 664 passed、2 skipped；compileall、diff check 通过。|
+| M2.6-4 | 模块 A：备忘/提醒；migration 新增 `reminders` 表（`status ∈ {pending,sent,missed,cancelled,done}`；`UNIQUE(user_id,idem_key)`）；`memo_create` 只写 `memos`；`reminder_create` 写 `reminders` | M2.6-2、M1-12、M2-4 | 创建幂等；到点 outbox；`sent/missed/cancelled/done` 状态正确；outbox `idem_key=reminder_id + due_at`；不占社交额度、不受 90 分钟间隔；受单独提醒上限；安静时段例外/关闭时顺延；owner-only | `[x]` 2026-12-13：4A+4B 的 reminders 表/存储、创建工具、outbox 发送与状态联动完成；本轮新增 23 项测试；全量 687 passed、2 skipped；compileall、diff check 通过。最终聊天接入未完成。|
 | M2.6-5 | 模块 B：检索 `search_memory` / `search_knowledge` | M2.6-2、M1-4 | 结果带来源/时间；空结果兜底 | `[ ]` |
 | M2.6-6 | 模块 C：链接总结 `summarize_url` + `providers/web.py` | M2.6-2、M0-3 | 只允许 http/https；禁内网；3 重定向/2MB/10s；正文提取；失败兜底 | `[ ]` |
 | M2.6-7 | 模块 D：新闻筛选 `get_news` | M2.6-2、M2-1、M2-3 | 按主题/时间筛选 `news_items`；3–4 条带链接；无新闻时提示/触发抓取 | `[ ]` |
@@ -152,7 +152,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 | 阻塞/风险 | 影响 | 当前应对 | 需要谁 |
 |---|---|---|---|
-| reminders migration 008 已在隔离分支完成；4B 的发送与状态联动待实现 | 提醒创建尚未接入发送链路；隔离迁移未部署到运行库 | M2.6-4B；保留当前 QQ 验收实例 | AI |
+| M2.6-4 已在隔离分支完成；最终聊天接入仍未实现 | 工具暂未接入 ConversationService/bot；隔离迁移未部署到运行库 | 由后续任务安排聊天接入；保留当前 QQ 验收实例 | AI |
 | 正式库尚无完整 10 问样本 | 不能把正式库分数等同完整样本库验收 | 受控样本库已验收；正式库只读评测、尊重清空边界，两种结果分开记录 | owner/AI |
 | 真机环境未常驻 | 无法复验召回/启动 | 启动 NapCat + bot；记录时间与结果 | owner |
 | LLM 上游 503（2026-11-25：`No available accounts`） | 对话失败，成功消息计数真机验证暂被阻断 | 保留 `LLMError` 兜底；上游恢复后再验证；未经 owner 指示不更换模型或 key | owner/上游 |

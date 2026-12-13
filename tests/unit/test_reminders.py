@@ -1,11 +1,14 @@
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+import json
 import sqlite3
 
 import pytest
 
-from src.core.reminders import ReminderStore
+from src.core.outbox import OutboxService, reminder_key
+from src.core.reminders import ReminderService, ReminderStore
 from src.storage.db import LATEST_VERSION, MIGRATIONS, connect, migrate
 
 
@@ -207,3 +210,181 @@ def test_concurrent_identical_reminders_create_one_row(tmp_path):
     assert sum(created for _, created in results) == 1
     assert len({reminder_id for reminder_id, _ in results}) == 1
     assert table_count(path, "reminders") == 1
+
+
+async def no_send(user_id, text):
+    raise AssertionError("unexpected send")
+
+
+def build_reminder_service(path):
+    store = ReminderStore(path)
+    outbox = OutboxService(path, no_send, clock=lambda: NOW)
+    return ReminderService(store, outbox)
+
+
+def outbox_rows(path):
+    with connect(path) as con:
+        return [dict(row) for row in con.execute("SELECT * FROM outbox ORDER BY id")]
+
+
+def test_service_create_enqueues_once_with_normalized_key_and_payload(tmp_path):
+    path = migrated_db(tmp_path / "service-create.db")
+    service = build_reminder_service(path)
+    due = NOW + timedelta(hours=1)
+
+    reminder_id, created = service.create("owner", "  meeting  ", due, NOW)
+    duplicate_id, duplicate_created = service.create("owner", "meeting", due, NOW)
+
+    records = outbox_rows(path)
+    assert (duplicate_id, duplicate_created) == (reminder_id, False)
+    assert created is True
+    assert table_count(path, "reminders") == 1
+    assert len(records) == 1
+    assert records[0]["kind"] == "reminder"
+    assert json.loads(records[0]["payload"]) == {"text": "提醒：meeting", "reminder_id": reminder_id}
+    assert records[0]["idem_key"] == reminder_key(str(reminder_id), due)
+    assert records[0]["due_at"] == "2026-12-05T03:00:00.000000Z"
+
+
+def test_service_create_isolates_content_due_time_and_users(tmp_path):
+    path = migrated_db(tmp_path / "service-isolated.db")
+    service = build_reminder_service(path)
+    due = NOW + timedelta(hours=1)
+
+    reminders = [
+        service.create("owner", "one", due, NOW)[0],
+        service.create("owner", "two", due, NOW)[0],
+        service.create("owner", "one", due + timedelta(minutes=1), NOW)[0],
+        service.create("other", "one", due, NOW)[0],
+    ]
+
+    assert len(set(reminders)) == 4
+    assert table_count(path, "reminders") == 4
+    assert table_count(path, "outbox") == 4
+
+
+@pytest.mark.parametrize("terminal", ["cancelled", "done"])
+def test_recreating_cancelled_or_done_reminder_does_not_enqueue(tmp_path, terminal):
+    path = migrated_db(tmp_path / f"service-{terminal}.db")
+    service = build_reminder_service(path)
+    due = NOW + timedelta(hours=1)
+    reminder_id, _ = service.create("owner", "task", due, NOW)
+
+    if terminal == "cancelled":
+        assert service.cancel("owner", reminder_id, NOW + timedelta(minutes=1))
+    else:
+        assert service.complete("owner", reminder_id, NOW + timedelta(minutes=1))
+    result = service.create("owner", "task", due, NOW + timedelta(minutes=2))
+
+    assert result == (reminder_id, False)
+    assert table_count(path, "outbox") == 1
+    assert outbox_rows(path)[0]["status"] == "cancelled"
+    assert service.store.get("owner", reminder_id)["status"] == terminal
+
+
+def test_cancel_pending_cancels_outbox_and_updates_timestamp(tmp_path):
+    path = migrated_db(tmp_path / "service-cancel.db")
+    service = build_reminder_service(path)
+    reminder_id, _ = service.create("owner", "task", NOW + timedelta(hours=1), NOW)
+    changed_at = NOW + timedelta(minutes=3)
+
+    assert service.cancel("owner", reminder_id, changed_at)
+
+    reminder = service.store.get("owner", reminder_id)
+    assert reminder["status"] == "cancelled"
+    assert reminder["updated_at"] == "2026-12-05T02:03:00.000000Z"
+    assert outbox_rows(path)[0]["status"] == "cancelled"
+    assert asyncio.run(service.outbox.flush(now=NOW + timedelta(hours=1))) == 0
+    assert not service.cancel("owner", reminder_id, changed_at + timedelta(minutes=1))
+    assert not service.cancel("other", reminder_id, changed_at)
+    assert not service.cancel("owner", reminder_id + 999, changed_at)
+
+
+def test_complete_pending_cancels_outbox_and_updates_timestamp(tmp_path):
+    path = migrated_db(tmp_path / "service-complete-pending.db")
+    service = build_reminder_service(path)
+    reminder_id, _ = service.create("owner", "task", NOW + timedelta(hours=1), NOW)
+    changed_at = NOW + timedelta(minutes=4)
+
+    assert service.complete("owner", reminder_id, changed_at)
+
+    reminder = service.store.get("owner", reminder_id)
+    assert reminder["status"] == "done"
+    assert reminder["updated_at"] == "2026-12-05T02:04:00.000000Z"
+    assert outbox_rows(path)[0]["status"] == "cancelled"
+    assert asyncio.run(service.outbox.flush(now=NOW + timedelta(hours=1))) == 0
+    assert not service.complete("owner", reminder_id, changed_at + timedelta(minutes=1))
+
+
+def test_complete_sent_reminder(tmp_path):
+    async def run():
+        sent = []
+
+        async def send(user_id, text):
+            sent.append((user_id, text))
+
+        path = migrated_db(tmp_path / "service-complete-sent.db")
+        store = ReminderStore(path)
+        outbox = OutboxService(path, send, clock=lambda: NOW)
+        service = ReminderService(store, outbox)
+        due = NOW + timedelta(hours=1)
+        reminder_id, _ = service.create("owner", "task", due, NOW)
+        assert await outbox.flush(now=due) == 1
+        assert store.get("owner", reminder_id)["status"] == "sent"
+        assert service.complete("owner", reminder_id, due + timedelta(minutes=1))
+        row = store.get("owner", reminder_id)
+        assert row["status"] == "done"
+        assert row["updated_at"] == "2026-12-05T03:01:00.000000Z"
+        assert outbox_rows(path)[0]["status"] == "sent"
+        assert sent == [("owner", "提醒：task")]
+
+    import asyncio
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("operation", ["cancel", "complete"])
+def test_sending_outbox_blocks_pending_reminder_transition(tmp_path, operation):
+    path = migrated_db(tmp_path / f"service-sending-{operation}.db")
+    service = build_reminder_service(path)
+    reminder_id, _ = service.create("owner", "task", NOW + timedelta(hours=1), NOW)
+    with connect(path) as con:
+        con.execute("UPDATE outbox SET status='sending' WHERE kind='reminder'")
+
+    assert not getattr(service, operation)("owner", reminder_id, NOW + timedelta(minutes=1))
+    assert service.store.get("owner", reminder_id)["status"] == "pending"
+    assert outbox_rows(path)[0]["status"] == "sending"
+
+
+def test_pending_reminder_can_cancel_failed_outbox(tmp_path):
+    path = migrated_db(tmp_path / "service-failed.db")
+    service = build_reminder_service(path)
+    reminder_id, _ = service.create("owner", "task", NOW + timedelta(hours=1), NOW)
+    with connect(path) as con:
+        con.execute("UPDATE outbox SET status='failed' WHERE kind='reminder'")
+
+    assert service.cancel("owner", reminder_id, NOW + timedelta(minutes=1))
+    assert service.store.get("owner", reminder_id)["status"] == "cancelled"
+    assert outbox_rows(path)[0]["status"] == "cancelled"
+
+
+def test_enqueue_failure_keeps_reminder_and_duplicate_create_retries(tmp_path):
+    path = migrated_db(tmp_path / "service-retry.db")
+    service = build_reminder_service(path)
+    original_enqueue = service.outbox.enqueue
+
+    def fail_enqueue(*args, **kwargs):
+        raise RuntimeError("queue unavailable")
+
+    service.outbox.enqueue = fail_enqueue
+    due = NOW + timedelta(hours=1)
+    with pytest.raises(RuntimeError, match="queue unavailable"):
+        service.create("owner", "task", due, NOW)
+    assert table_count(path, "reminders") == 1
+    assert table_count(path, "outbox") == 0
+
+    service.outbox.enqueue = original_enqueue
+    reminder_id, created = service.create("owner", "task", due, NOW)
+    assert created is False
+    assert service.store.get("owner", reminder_id)["status"] == "pending"
+    assert table_count(path, "outbox") == 1

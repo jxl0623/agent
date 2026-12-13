@@ -88,6 +88,63 @@ class OutboxService:
                 (uid, kind, idem_key),
             ).fetchone()[0]
 
+    def cancel(self, user_id: str, kind: str, idem_key: str) -> bool:
+        with closing(connect(self.db_path)) as con, con:
+            con.execute('BEGIN IMMEDIATE')
+            result = con.execute(
+                "UPDATE outbox SET status='cancelled' WHERE "
+                "user_id=(SELECT id FROM users WHERE qq=?) AND kind=? AND idem_key=? "
+                "AND status IN ('pending','failed')",
+                (str(user_id).strip(), kind, idem_key),
+            )
+            return result.rowcount == 1
+
+    def get_status(self, user_id: str, kind: str, idem_key: str) -> str | None:
+        with closing(connect(self.db_path)) as con:
+            row = con.execute(
+                "SELECT status FROM outbox WHERE user_id=(SELECT id FROM users WHERE qq=?) "
+                "AND kind=? AND idem_key=?",
+                (str(user_id).strip(), kind, idem_key),
+            ).fetchone()
+            return row[0] if row is not None else None
+
+    def _sync_reminder(
+        self,
+        con: sqlite3.Connection,
+        row: sqlite3.Row,
+        status: str,
+        now: datetime | None = None,
+    ) -> None:
+        if row['kind'] != 'reminder' or status not in {'sent', 'missed', 'skipped'}:
+            return
+        try:
+            payload = json.loads(row['payload'])
+        except (json.JSONDecodeError, TypeError, UnicodeDecodeError):
+            return
+        if not isinstance(payload, dict):
+            return
+        reminder_id = payload.get('reminder_id')
+        if isinstance(reminder_id, bool):
+            return
+        if isinstance(reminder_id, str):
+            if not reminder_id.isdecimal():
+                return
+            reminder_id = int(reminder_id)
+        if not isinstance(reminder_id, int) or reminder_id < 1:
+            return
+        timestamp = utc_text(now if now is not None else self.clock())
+        if status == 'sent':
+            con.execute(
+                "UPDATE reminders SET status='sent',sent_at=?,updated_at=? "
+                "WHERE id=? AND user_id=? AND status='pending'",
+                (timestamp, timestamp, reminder_id, row['user_id']),
+            )
+        elif status in {'missed', 'skipped'}:
+            con.execute(
+                "UPDATE reminders SET status='missed',updated_at=? "
+                "WHERE id=? AND user_id=? AND status='pending'",
+                (timestamp, reminder_id, row['user_id']),
+            )
     def _decision(self, con: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> str:
         due = datetime.fromisoformat(row['due_at'])
         local_due, local_now = due.astimezone(SHANGHAI), now.astimezone(SHANGHAI)
@@ -156,6 +213,8 @@ class OutboxService:
                 'UPDATE outbox SET status=?,attempts=attempts+? WHERE id=?',
                 (status, int(status == 'sending'), item_id),
             )
+            if status in {'missed', 'skipped'}:
+                self._sync_reminder(con, row, status, now)
             return row if status == 'sending' else None
 
     def _sent(self, row: sqlite3.Row, now: datetime) -> None:
@@ -167,6 +226,7 @@ class OutboxService:
             )
             if updated.rowcount != 1:
                 raise RuntimeError('outbox claim changed before delivery acknowledgement')
+            self._sync_reminder(con, row, 'sent', now)
             if row['kind'] == 'morning_news':
                 for news_id in json.loads(row['payload']).get('news_ids', []):
                     news = con.execute('UPDATE news_items SET pushed_at=? WHERE id=? RETURNING title,summary',

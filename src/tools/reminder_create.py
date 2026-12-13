@@ -5,7 +5,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.core.metrics import utc_text
-from src.core.reminders import ReminderStore
+from src.core.reminders import ReminderService
 from src.tools.contracts import ToolContext, ToolResult, ToolSpec
 
 
@@ -39,13 +39,13 @@ class ReminderCreateArgs(BaseModel):
         return value
 
 
-def build_spec(store: ReminderStore) -> ToolSpec:
+def build_spec(service: ReminderService) -> ToolSpec:
     async def handler(context: ToolContext, arguments: ReminderCreateArgs) -> ToolResult:
         try:
             due_text = utc_text(arguments.due_at)
             if context.dry_run:
                 return ToolResult(f"提醒预览：计划时间 {due_text}。")
-            reminder_id, _created = store.create(
+            reminder_id, _created = service.create(
                 context.user_id,
                 arguments.content,
                 arguments.due_at,

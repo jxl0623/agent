@@ -7,6 +7,7 @@ import aiohttp
 from aiohttp import web
 import pytest
 
+from src.core.metrics import utc_text
 from src.core.outbox import OutboxPolicy, OutboxService, reminder_key
 from src.storage.db import connect, migrate
 
@@ -492,5 +493,164 @@ def test_sqlite_writer_contention_does_not_block_event_loop(tmp_path):
                 blocker.close()
                 await task
         assert len(received) == 1
+
+    asyncio.run(run())
+
+
+def linked_reminder(box, due, reminder_id=101):
+    key = reminder_key(str(reminder_id), due)
+    outbox_id = box.enqueue(
+        "owner", "reminder", {"text": "提醒内容", "reminder_id": reminder_id}, due, key
+    )
+    with connect(box.db_path) as con:
+        user_id = con.execute("SELECT id FROM users WHERE qq='owner'").fetchone()[0]
+        con.execute(
+            "INSERT INTO reminders(id,user_id,content,due_at,idem_key,created_at,updated_at) "
+            "VALUES (?,?,?,?,?,?,?)",
+            (reminder_id, user_id, "提醒内容", utc_text(due), "reminder-key", utc_text(due), utc_text(due)),
+        )
+    return reminder_id, outbox_id
+
+
+@pytest.mark.parametrize("state", ["pending", "failed"])
+def test_cancel_changes_only_pending_or_failed_outbox_rows(tmp_path, state):
+    async def run():
+        async with delivery() as (send, received):
+            box = service(tmp_path, send)
+            item_id = remind(box, "cancel-key", at(9))
+            if state == "failed":
+                with connect(box.db_path) as con:
+                    con.execute("UPDATE outbox SET status='failed' WHERE id=?", (item_id,))
+            assert box.cancel("owner", "reminder", reminder_key("cancel-key", at(9)))
+            assert not box.cancel("owner", "reminder", reminder_key("cancel-key", at(9)))
+            assert rows(box.db_path)[0]["status"] == "cancelled"
+            assert await box.flush(now=at(9)) == 0
+            assert not received
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("state", ["sending", "sent"])
+def test_cancel_refuses_sending_or_sent_outbox_rows(tmp_path, state):
+    async def run():
+        async with delivery() as (send, received):
+            box = service(tmp_path, send)
+            item_id = remind(box, "fixed-key", at(9))
+            with connect(box.db_path) as con:
+                con.execute("UPDATE outbox SET status=? WHERE id=?", (state, item_id))
+            assert not box.cancel("owner", "reminder", reminder_key("fixed-key", at(9)))
+            assert rows(box.db_path)[0]["status"] == state
+
+    asyncio.run(run())
+
+
+def test_cancel_unknown_outbox_row_returns_false(tmp_path):
+    async def run():
+        async with delivery() as (send, received):
+            box = service(tmp_path, send)
+            assert not box.cancel("owner", "reminder", "missing")
+
+    asyncio.run(run())
+
+
+def test_linked_reminder_flush_sent_updates_reminder_in_same_clock(tmp_path):
+    async def run():
+        received = []
+
+        async def send(user_id, text):
+            received.append((user_id, text))
+
+        box = service(tmp_path, send)
+        due = at(9)
+        reminder_id, _ = linked_reminder(box, due)
+        assert await box.flush(now=due) == 1
+        reminder = rows(box.db_path, "reminders")[0]
+        assert reminder["status"] == "sent"
+        assert reminder["sent_at"] == utc_text(due)
+        assert reminder["updated_at"] == utc_text(due)
+        assert rows(box.db_path)[0]["status"] == "sent"
+        assert received == [("owner", "提醒内容")]
+
+    asyncio.run(run())
+
+
+def test_linked_reminder_missed_updates_status_and_timestamp(tmp_path):
+    async def run():
+        async def send(user_id, text):
+            raise AssertionError("expired reminder must not send")
+
+        box = service(tmp_path, send)
+        due = at(9)
+        reminder_id, _ = linked_reminder(box, due)
+        expired = due + timedelta(minutes=31)
+        assert await box.flush(now=expired) == 0
+        reminder = rows(box.db_path, "reminders")[0]
+        assert reminder["status"] == "missed"
+        assert reminder["sent_at"] is None
+        assert reminder["updated_at"] == utc_text(expired)
+        assert rows(box.db_path)[0]["status"] == "missed"
+
+    asyncio.run(run())
+
+
+def test_linked_reminder_skipped_maps_to_missed(tmp_path):
+    async def run():
+        async def send(user_id, text):
+            raise AssertionError("capped reminder must not send")
+
+        box = service(tmp_path, send, policy=OutboxPolicy(reminder_daily_cap=0))
+        due = at(9)
+        linked_reminder(box, due)
+        assert await box.flush(now=due) == 0
+        reminder = rows(box.db_path, "reminders")[0]
+        assert reminder["status"] == "missed"
+        assert reminder["sent_at"] is None
+        assert reminder["updated_at"] == utc_text(due)
+        assert rows(box.db_path)[0]["status"] == "skipped"
+
+    asyncio.run(run())
+
+
+def test_linked_reminder_dry_run_changes_no_status(tmp_path):
+    async def run():
+        async def send(user_id, text):
+            raise AssertionError("dry-run must not send")
+
+        box = service(tmp_path, send)
+        linked_reminder(box, at(9))
+        outbox_before = rows(box.db_path)
+        reminder_before = rows(box.db_path, "reminders")
+        assert await box.flush(now=at(9), dry_run=True) == 0
+        assert rows(box.db_path) == outbox_before
+        assert rows(box.db_path, "reminders") == reminder_before
+
+    asyncio.run(run())
+
+
+def test_reminder_sync_noops_when_reminder_row_is_missing(tmp_path):
+    async def run():
+        async def send(user_id, text):
+            raise AssertionError("capped reminder must not send")
+
+        box = service(tmp_path, send, policy=OutboxPolicy(reminder_daily_cap=0))
+        remind(box, "missing-reminder", at(9))
+        assert await box.flush(now=at(9)) == 0
+        assert rows(box.db_path)[0]["status"] == "skipped"
+        assert rows(box.db_path, "reminders") == []
+
+    asyncio.run(run())
+
+
+def test_reminder_sync_noops_for_invalid_payload(tmp_path):
+    async def run():
+        async def send(user_id, text):
+            raise AssertionError("capped reminder must not send")
+
+        box = service(tmp_path, send, policy=OutboxPolicy(reminder_daily_cap=0))
+        item_id = remind(box, "invalid-payload", at(9))
+        with connect(box.db_path) as con:
+            con.execute("UPDATE outbox SET payload='not-json' WHERE id=?", (item_id,))
+        assert await box.flush(now=at(9)) == 0
+        assert rows(box.db_path)[0]["status"] == "skipped"
 
     asyncio.run(run())

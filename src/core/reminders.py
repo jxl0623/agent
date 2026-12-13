@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 
 from src.core.metrics import utc_text
+from src.core.outbox import OutboxService, reminder_key
 from src.storage.db import connect
 
 
@@ -83,6 +84,26 @@ class ReminderStore:
                 con.rollback()
                 raise
 
+    def set_status(
+        self,
+        user_id: str,
+        reminder_id: int,
+        status: str,
+        now: datetime,
+        *,
+        expected: tuple[str, ...],
+    ) -> bool:
+        if status not in {"cancelled", "done"} or not expected:
+            raise ValueError("invalid reminder transition")
+        placeholders = ",".join("?" for _ in expected)
+        with closing(connect(self.db_path)) as con, con:
+            result = con.execute(
+                f"UPDATE reminders SET status=?, updated_at=? WHERE id=? "
+                f"AND user_id=(SELECT id FROM users WHERE qq=?) AND status IN ({placeholders})",
+                (status, utc_text(now), reminder_id, str(user_id).strip(), *expected),
+            )
+            return result.rowcount == 1
+
     def get(self, user_id: str, reminder_id: int) -> dict | None:
         with closing(connect(self.db_path)) as con:
             row = con.execute(
@@ -93,3 +114,73 @@ class ReminderStore:
                 (str(user_id).strip(), reminder_id),
             ).fetchone()
             return dict(row) if row is not None else None
+
+
+class ReminderService:
+    def __init__(self, store: ReminderStore, outbox: OutboxService):
+        self.store = store
+        self.outbox = outbox
+
+    def create(
+        self,
+        user_id: str,
+        content: str,
+        due_at: datetime,
+        now: datetime,
+    ) -> tuple[int, bool]:
+        reminder_id, created = self.store.create(user_id, content, due_at, now)
+        reminder = self.store.get(user_id, reminder_id)
+        if reminder is None:
+            raise RuntimeError("created reminder could not be loaded")
+        if reminder["status"] == "pending":
+            due = datetime.fromisoformat(reminder["due_at"].replace("Z", "+00:00"))
+            key = reminder_key(str(reminder_id), due)
+            self.outbox.enqueue(
+                user_id,
+                "reminder",
+                {"text": "提醒：" + reminder["content"], "reminder_id": reminder_id},
+                due,
+                key,
+            )
+            current = self.store.get(user_id, reminder_id)
+            if current is not None and current["status"] != "pending":
+                self.outbox.cancel(user_id, "reminder", key)
+        return reminder_id, created
+
+    def _cancel_pending_outbox(self, reminder: dict) -> bool:
+        due = datetime.fromisoformat(reminder["due_at"].replace("Z", "+00:00"))
+        key = reminder_key(str(reminder["id"]), due)
+        status = self.outbox.get_status(reminder["user_id"], "reminder", key)
+        if status in {"sending", "sent"}:
+            return False
+        if status in {"pending", "failed"}:
+            if self.outbox.cancel(reminder["user_id"], "reminder", key):
+                return True
+            status = self.outbox.get_status(reminder["user_id"], "reminder", key)
+            if status in {"pending", "failed", "sending", "sent"}:
+                return False
+        return True
+
+    def cancel(self, user_id: str, reminder_id: int, now: datetime) -> bool:
+        reminder = self.store.get(user_id, reminder_id)
+        if reminder is None or reminder["status"] != "pending":
+            return False
+        if not self._cancel_pending_outbox(reminder):
+            return False
+        return self.store.set_status(
+            user_id, reminder_id, "cancelled", now, expected=("pending",)
+        )
+
+    def complete(self, user_id: str, reminder_id: int, now: datetime) -> bool:
+        reminder = self.store.get(user_id, reminder_id)
+        if reminder is None or reminder["status"] not in {"pending", "sent"}:
+            return False
+        if reminder["status"] == "pending" and not self._cancel_pending_outbox(reminder):
+            return False
+        return self.store.set_status(
+            user_id,
+            reminder_id,
+            "done",
+            now,
+            expected=(reminder["status"],),
+        )
