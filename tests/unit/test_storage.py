@@ -9,7 +9,7 @@ TABLES = {
     "schema_version", "users", "messages", "media", "tool_calls", "memory_items",
     "knowledge_notes", "memos", "news_items", "daily_events", "daily_summaries",
     "diaries", "dreams", "agent_state", "agent_projects", "interests", "outbox",
-    "job_runs", "daily_metrics", "messages_fts", "memory_items_fts",
+    "job_runs", "daily_metrics", "reminders", "messages_fts", "memory_items_fts",
     "knowledge_notes_fts", "media_fts",
 }
 

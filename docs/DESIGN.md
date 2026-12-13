@@ -176,7 +176,7 @@ migrate(con) -> int                        # schema_version，幂等
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
 - 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
-- 隔离开发分支当前为 migrations 001–007（schema v7）：除消息、outbox、日事件与日记/梦等约束外，007 已将 `media` 改为 `UNIQUE(user_id, hash)` 并新增 `message_media`；仅在临时 SQLite 验证，尚未部署至正在验收的实例。`reminders` 等目标约束留待对应任务迁移。正式库版本以只读核对为准。
+- 隔离开发分支当前为 migrations 001–008（schema v8）：008 新增 `reminders` 表；迁移与 4A 创建存储仅在临时 SQLite 验证，尚未部署至正在验收的实例。007 将 `media` 改为 `UNIQUE(user_id, hash)` 并新增 `message_media`。提醒发送及状态联动留待 M2.6-4B。正式库版本以只读核对为准。
 - 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
 
@@ -202,16 +202,16 @@ migrate(con) -> int                        # schema_version，幂等
 | `daily_metrics` | 留存指标；`UNIQUE(date, user_id)`；`proactive_sent` 只计社交主动，提醒单独计数 |
 
 - M1 每日指标：`MemoryStore` 在消息写入的同一事务中，从保存的 messages 重算上海当日 user/assistant 数并 upsert，只更新消息字段，保留 commands 和其他指标；重复刷新不累加。只刷新触达日期，不批量回填过去日期；system 行、命令及命令回复不计聊天数。`ConversationService` 支持注入时钟，对话成功后按落库时间归日，LLM 失败不计数。
-- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离分支 schema 为 v7（001–007），每日其他指标业务仍未启用。
+- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离分支 schema 为 v8（001–008），每日其他指标业务仍未启用。
 - M2-7：`MemoryStore.record_event(...)` 保持 §3 接口，要求 UTC aware `occurred_at`；内部 `EventStore` 复用调用方事务，`for_date(user_id, day)` 按上海日期、用户查询。默认去重键为 `source_type:source_id:type`；无 source_id 必须显式传键，重复写保留首次内容并返回原 id。
 - migration 004 只新增 `daily_events.ts/dedupe_key`、唯一索引和 `knowledge_notes.source_type/source_id`；旧行未知时间、去重键与来源保持 NULL，不推测回填。所有新增事件由记录接口写入时间与非空键；本阶段不新增知识、备忘或媒体业务入口，也不追算历史事件。
 - 成功早报的每条新闻在 outbox sent、pushed_at、指标的同一事务记录事件，以 `outbox:{id}:news:{news_id}` 去重，允许同一新闻在不同自然日被真实分享。发送失败、过窗、dry-run 和无新闻兜底不记录新闻事件；远端已发送但本地事务失败保留 sending，不擅自重发。
 - `daily_events.source_type` 可取 `message/media/news/memo/reminder/knowledge`；`source_event_ids` 是 `daily_events.id` 的 JSON 数组，形成 artifact → daily_events → 原始消息/媒体的 provenance 链。
 - `media` 去重按 `(user_id, hash)`：同用户同图复用一行，不同用户不共享；原图过期只删文件，保留 caption/OCR 与 `message_media` 链接；同 hash 再次出现可重新物化文件。
 - migration 007 重建 `media` 表以施加 `UNIQUE(user_id, hash)`，保留所有旧行及 `media.message_id` 值，并为非空旧 `message_id` 回填 `message_media`（按每条消息的旧媒体 id 顺序分配 position）；多消息关联以 `message_media` 为准，旧 `media.message_id` 暂保留兼容。迁移同时重建 media FTS 索引。迁移脚本在临时库验证 v1–v6→v7、备份、失败回滚与重复迁移；未运行于正式库。
-- `memos` 目标只存备忘文本；提醒发送只由 `reminders` 驱动。v1 的 `memos.due_at/status` 在 migration 中标记 deprecated，不再写入/读取。
-- `reminders` 创建 `idem_key` 由规范化 content+due_at 生成（或调用方提供）；状态联动：outbox `sent` → `sent`，`missed` → `missed`，用户取消 → `cancelled`，用户完成 → `done`；重复提醒 sent 后计算下一次 `due_at` 并保持 `pending`。
-- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries（M2-9）、006 dreams（M2-11）、007 media/message_media（M2.5-2）；003–007 仅隔离/临时库验证。`reminders` 后续另行新增 migration；不要在 001 上直接改。
+- `MemoStore.add` 只写 `memos` 的 `user_id/content/created_at`；内容去首尾空白并限制为 1–500 字，`due_at` 保持 NULL、`status` 使用默认值，不写 deprecated 字段，也不创建事件或 outbox。v1 的 `memos.due_at/status` 已标记 deprecated，不再写入/读取。
+- migration 008 创建 `reminders`，包含用户、内容、UTC aware ISO `due_at`、状态、幂等键、创建/更新时间及可空 `sent_at`；状态限制为 `pending/sent/missed/cancelled/done`，并有 `UNIQUE(user_id, idem_key)` 与 `(user_id,status,due_at)` 索引。`ReminderStore.create` 将去首尾空白后的 content 与 UTC `due_at` 规范化后以 SHA-256 生成稳定 `idem_key`，在 `BEGIN IMMEDIATE` 中用 `ON CONFLICT DO NOTHING` 保证并发幂等；仅写入 pending、sent_at=NULL 的新行。
+- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries（M2-9）、006 dreams（M2-11）、007 media/message_media（M2.5-2）、008 reminders（M2.6-4A）；003–008 仅隔离/临时库验证。不要在已发布迁移上直接改。
 
 检索：
 
@@ -322,15 +322,15 @@ M1 召回验收：
 
 ### 5.7 工具循环（v1）
 
-M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_calls` 审计；业务工具及最终聊天/bot 接入尚未实现。
+M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_calls` 审计；M2.6-4A 增加备忘/提醒存储及两个 owner-only 创建工具。提醒发送/状态联动、其他业务工具及最终聊天/bot 接入尚未实现。
 
 - `ToolContext` 为一次调用提供 user_id、is_owner、aware `now`、channel、channel_message_id 与 dry_run；循环按注入时钟更新本轮执行上下文。`ToolResult` 只承载文本。
-- `ToolSpec` 描述参数模型、handler、owner_only 与 enabled。`ToolRegistry` 保持注册顺序；仅将 enabled 且当前身份可用的 schema 交给 provider。每个调用仍需 resolve 检查存在、启用状态和 owner 权限，之后以 strict Pydantic 校验参数；schema 过滤不代替权限 gate。
+- `ToolSpec` 描述参数模型、handler、owner_only 与 enabled。`ToolRegistry` 是纯内存注册表，不读取配置或数据库，不执行 handler；注册名全局唯一且按注册顺序保存。参数模型须为 strict Pydantic object 且禁止额外字段。registry 仅将 enabled 且当前身份可用的 schema 交给 provider；每次调用仍需 resolve 检查存在、启用状态和 owner 权限，之后校验参数；schema 过滤不代替权限 gate。
 - `ToolCallingProvider` 接收 messages 与工具 schema，并返回文本、原始参数 JSON 字符串、工具调用 ID/name 和 finish reason。OpenAI 兼容适配器使用传入 client，关闭重试并设 30 秒超时；有工具时使用 `tool_choice=auto`，无工具时省略工具字段。provider 错误只暴露异常类型。
 - 每次 provider 请求最多 5 轮。每个返回的工具调用先写 `running` 审计，再解析/拒绝或执行；多调用按返回顺序串行处理，按 call ID 回传 `role=tool`。成功、执行异常、非法参数、越权、停用、未知工具和轮数超限分别记录稳定状态；无效参数、越权和停用工具不执行。handler 异常只保存异常类型并向模型回传安全错误文本。
 - `ToolAuditStore` 复用既有 `tool_calls` 表，不增加迁移、不写 `messages`；每次 start/finish 使用独立 SQLite 连接和提交，handler await 期间不持有数据库事务。本轮 `message_id` 固定为 NULL；`args` 与 `result` 最长 4000 字符，超长明确截断。审计开始失败阻止执行，结束失败向上抛出。
 - 第 5 次 provider 请求若仍返回工具调用，不执行工具；逐个记录 `limit` 并返回固定兜底“工具调用次数太多，我先停一下。”，不进行第 6 次请求。纯文本非空时直接返回；空文本抛 `empty_response`。
-- 后续业务工具各自放在 `src/tools/<tool_name>.py`；本轮没有生产业务工具或 bot 接入，fake provider/handler 仅用于测试。
+- 业务工具各自放在 `src/tools/<tool_name>.py`。M2.6-4A 的 `memo_create`/`reminder_create` 只调用注入的 Store；dry-run 不写库，工具不直接写 SQL、不导入 config/bot_main。4A 未接入工具循环、ConversationService 或 bot，fake provider/handler 仅用于测试。
 ### 5.8 每日阅读与兴趣选择 v0（M2-10）
 
 - 仅在隔离开发版实现，未部署。`READING_ENABLED` 默认 true、使用现有配置 bool 校验；false 时不注册 21:00 Cron，直接调用（含 dry-run）也不访问库/网络/模型。不增加 QQ 命令、发送、依赖或迁移。

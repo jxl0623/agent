@@ -6,9 +6,9 @@
 | 项 | 值 |
 |---|---|
 | 版本 | v2.0 |
-| 更新 | 2026-12-04 |
+| 更新 | 2026-12-07 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 验收延后；M2.5-1～7 离线实现已完成；M2.5-5 图片聊天已接入；真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现** |
+| 当前第一优先 | **M2-6 连续两天真机验收已完成；M2.5-1～7 离线实现已完成，真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现；M2.6-4B 待开始** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -25,7 +25,7 @@
 
 ## 0. 当前里程碑目标
 
-**M1 已完成；owner 已明确授权进入 M2，一次只做一个任务。** M1-12 入站消息幂等已完成；M1-6/7 的 10 问关键词证据召回验收已完成（受控样本库 10/10，正式库只读快照 1/10；正式库缺完整样本且受 `/clear` 边界约束，两者分别报告，不代表 LLM 最终回答准确率）。M1-8 owner-only `/status` 已通过真机验证；M1-9 `daily_metrics` 离线验收通过，真机已观察到命令计数为 1，成功对话后的消息计数待验证（2026-11-25 普通消息遇到上游 503 并触发兜底）；M1-10 清理死代码与文档指针已完成；M1-11 已获 owner 批准并提交为 `2101d0c`（未推送）。M2-1 新闻源适配器、M2-2 新闻规范化与去重、M2-3 新闻排序与中文摘要、M2-4 outbox、M2-5 调度器已完成；M2-1～M2-5 已提交为 `870058e`（未推送）；M2-6 代码和离线验收完成，2026-11-26 真实源/LLM dry-run 生成 3 条且临时库不变。连续 2 天真实 QQ 投递尚未验证，M2-6 保持 `[~]`。owner 于 2026-11-27 要求验收期间继续开发；运行实例固定在 `130aed9`，M2-7～M2-12 在 `codex/m2-7-events` / `D:\agent\temp\m2-7-events` 隔离实现，仅用临时库测试，不由 Codex 部署或重启现有实例；是否重启由 owner 决定；2026-11-28 本分支复跑 462 passed。M2-6 目前只有 2026-11-28 09:08:21 一次手动 `/news` 送达，自动调度未验证；验收期间电脑睡眠、QQ 连接器被误关闭，连接器当前在线状态未确认，连续两天观察需先确认在线后重新开始。owner 于 2026-11-28 决定验收延后，先继续 M2.5：只能保证 2026-11-29 在线，2026-11-30 尽量；M2-6 保持 `[~]`，2026-11-29 的自动早报只记为单日观察，不作为连续两天验收完成。
+**M1 已完成；owner 已明确授权进入 M2，一次只做一个任务。** M1-12 入站消息幂等已完成；M1-6/7 的 10 问关键词证据召回验收已完成（受控样本库 10/10，正式库只读快照 1/10；正式库缺完整样本且受 `/clear` 边界约束，两者分别报告，不代表 LLM 最终回答准确率）。M1-8 owner-only `/status` 已通过真机验证；M1-9 `daily_metrics` 离线验收通过，真机已观察到命令计数为 1，成功对话后的消息计数待验证（2026-11-25 普通消息遇到上游 503 并触发兜底）；M1-10 清理死代码与文档指针已完成；M1-11 已获 owner 批准并提交为 `2101d0c`（未推送）。M2-1 新闻源适配器、M2-2 新闻规范化与去重、M2-3 新闻排序与中文摘要、M2-4 outbox、M2-5 调度器已完成；M2-1～M2-5 已提交为 `870058e`（未推送）；M2-6 代码和离线验收完成；2026-12-05、2026-12-06 连续两个早上真实 QQ 自动早报成功（各 3 条中文带链接、outbox sent、无兜底、无手动 `/news`），M2-6 已完成。owner 于 2026-11-27 要求验收期间继续开发；运行实例固定在 `130aed9`，M2-7～M2-12 在 `codex/m2-7-events` / `D:\agent\temp\m2-7-events` 隔离实现，仅用临时库测试，不由 Codex 部署或重启现有实例；是否重启由 owner 决定；2026-11-28 本分支复跑 462 passed。2026-11-28 手动 `/news` 与 2026-11-29 单日自动早报只保留为历史观察，不计入验收；M2-6 已于 2026-12-05/06 连续两天完成。
 
 ---
 
@@ -57,7 +57,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 ### M2 — 早报 + 睡前回顾/日记
 
 > 主动消息/安静时段/上限/outbox 的硬规则见 HANDOFF §4；本表只写任务和验收。
-> 本表 `[x]` 表示任务在 `codex/m2-7-events` 隔离分支完成并通过离线测试，不代表已合并或已部署到运行实例；M2-6 仍以真实 QQ 连续两天自动投递为验收标准。
+> 本表 `[x]` 表示任务在 `codex/m2-7-events` 隔离分支完成并通过离线测试，不代表已合并或已部署到运行实例；M2-6 已完成连续两天真实 QQ 验证。
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -66,7 +66,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2-3 | 新闻排序 + 中文摘要 JSON：title/summary/why/source/url | M0-3、M2-2 | schema 校验通过；10 次 ≥9 次可解析；URL 逐字接地、无编造 | `[x]` 2026-11-25（新增 24 项测试；全量 150 passed；真实候选 40 条，10/10 首次通过 schema 与接地校验；标题/来源/URL 原样保留） |
 | M2-4 | `outbox`：表/迁移（status、attempts）、enqueue/flush、kind-specific 幂等键、社交额度/间隔、提醒例外 | M0-1、M1-3 | 社交类重复 flush 只发一次；不同 `reminder_id` 同日可发且不受 90 分钟间隔；安静时段社交不发、提醒发（关闭时顺延 08:00）；`sent` 才计额度；`missed/skipped/cancelled` 不重发；job_runs 与 outbox 状态分离；单测通过 | `[x]` 2026-11-25（新增 56 项；全量 206 passed；临时库 v1/v2→v3、备份/回滚及本地 HTTP 发送验证通过；尚未接入 QQ） |
 | M2-5 | `scheduler`：APScheduler `AsyncIOScheduler` 在 `on_startup` 启动；窗口/jitter；可注入时钟 | M0-1、M2-4 | 测试 job 按计划触发；import 时不启动；窗口边界测试通过 | `[x]` 2026-11-26（新增 31 项；全量 237 passed；真实 APScheduler 触发、窗口/jitter、job_runs 幂等/取消及离线 BotClient 生命周期通过；尚无业务 job） |
-| M2-6 | 早报 job + `/news` + `/simulate morning` + dry-run | M2-3、M2-4、M2-5 | 连续 2 天 3–4 条中文带链接；同一 `run_date` 重复触发只发一次；失败兜底；dry-run 不发 QQ | `[~]` 2026-11-26：实现/离线验收完成（新增 24 项，全量 261 passed；模拟连续两天各 3 条、重投递/失败/窗口/dry-run 验证）；真实源/LLM 一次 dry-run 3 条且零写库；owner 截图确认 2026-11-28 09:08:21 手动 `/news` 成功送达。2026-11-29 单日自动早报：08:55:18 `job_runs morning_news success`，08:55:52 outbox `sent` 发送兜底；量子位/arXiv/Google AI Blog 分别抓取 10/10/20 条，时间窗内 10 条候选。同任务复现 LLM 坏 JSON（`JSONDecodeError`），两次修复未通过，故发送兜底。该单日记录不计入连续两天验收；M2-6 仍为 `[~]`。连续两天真实 QQ 投递仍待 owner 验收；验收期间电脑睡眠、QQ 连接器被误关闭，需确认在线后重新开始连续观察 |
+| M2-6 | 早报 job + `/news` + `/simulate morning` + dry-run | M2-3、M2-4、M2-5 | 连续 2 天 3–4 条中文带链接；同一 `run_date` 重复触发只发一次；失败兜底；dry-run 不发 QQ | `[x]` 2026-12-06：2026-12-05 09:10:49 与 2026-12-06 08:04:55 两次自动早报均 `job_runs success`、outbox `sent`、attempts=1、各 3 条中文带链接、无兜底；两天命令计数均为 1（仅 `/status`），无手动 `/news`。连续两天真实 QQ 验收完成。 |
 | M2-7 | `daily_events` 汇总：消息、知识、新闻、备忘、媒体；migration 加 `ts/dedupe_key` + `UNIQUE(user_id,dedupe_key)`；`knowledge_notes` 加 `source_type/source_id` | M1-12、M2-1 | `record_event(occurred_at)` 写 UTC `ts` + 本地 `date`；重复 event 只 1 行；当天可查；知识来源可追溯；测试通过 | `[x]` 2026-11-27：隔离分支实现，新增 23 项、全量 284 passed；v1/v2/v3→v4、备份/回滚/并发幂等通过。消息与成功发送新闻自动记事件；知识/备忘/媒体复用记录接口，未新增业务入口；未部署正式实例 |
 | M2-8 | 睡前回顾 job：22:00–23:30 汇总日事件 → outbox | M2-7、M2-4 | 引用 ≥2 条真实事件；问 1–2 个问题；不编造；owner-only | `[x]` 2026-11-27：隔离实现，新增 32 项、全量 316 passed；模型只选 owner 当日事件 ID，正文引用 2–3 条原始记录并固定提 1–2 个问题；少于 2 条有效事件不调用模型/不发送；窗口、跨日、来源校验、失败重试、dry-run 零写库及共享 outbox 轮询通过。仅本地协议验证，未部署/未验收真实 LLM 与 QQ |
 | M2-9 | 日记 + 日总结 job：第一人称 200–400 字；`daily_summaries` + `diaries` 加 `UNIQUE(user_id,date)` + `source_event_ids` | M2-8 | 字数/第一人称/事件依据测试；`source_event_ids` 非空且指向当天 events；重复运行不产生第二行；无事件不写虚构 | `[x]` 2026-11-28：隔离实现，新增 45 项、全量 361 passed；23:30 内部生成，AI 第一人称/200–400 非空白字符/同日 owner 来源 ID 与逐字引文校验；两表同事务、默认保留首次、显式 regenerate、dry-run 零写库、无事件不生成；临时库 v1–v4→v5/备份/重复历史报错回滚通过。未部署，真实模型叙事事实一致性仍待抽检；未实现自动开机补偿与查看命令 |
@@ -111,7 +111,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.6-1 | Spike：yyapi `tools`/`tool_calls`/多工具调用 | M0-3、M1-5 | 10 次 ≥9 次返回合法 `tool_calls`；多工具可用；不支持则定 JSON action 降级 | `[x]` 2026-12-03：真实 yyapi 10/10 单工具合法；多工具 2/2 合法；tool 结果回传后得到最终文本；共 12 次请求、无错误。详见 `docs/spikes/M2.6-1_tool_calls_spike.md`。仅 API spike，生产工具循环未实现。 |
 | M2.6-2 | 工具注册表 + Pydantic 参数 + 权限/启停契约；一工具一文件 | M1-1 | registry 可注册/查找/启停；参数校验；单测通过 | `[x]` 2026-12-04：新增 `src/tools/{__init__,contracts,registry}.py` 与 36 项注册表测试；全量 613 passed、2 skipped；compileall、diff check 通过。仅契约/注册表，无业务工具或 bot 接入。 |
 | M2.6-3 | Agent 工具循环 + owner gate + `tool_calls` 审计 | M2.6-1、M2.6-2、M1-5 | 最多 5 轮；每次调用有审计；工具错误回传；不死循环 | `[x]` 2026-12-04：新增 `src/core/tool_audit.py`、`src/core/tool_loop.py`、provider tool calling 契约及 21 项离线测试；全量 634 passed、2 skipped；compileall、diff check 通过。无业务工具或 bot 接入。 |
-| M2.6-4 | 模块 A：备忘/提醒；migration 新增 `reminders` 表（`status ∈ {pending,sent,missed,cancelled,done}`；`UNIQUE(user_id,idem_key)`）；`memo_create` 只写 `memos`；`reminder_create` 写 `reminders` | M2.6-2、M1-12、M2-4 | 创建幂等；到点 outbox；`sent/missed/cancelled/done` 状态正确；outbox `idem_key=reminder_id + due_at`；不占社交额度、不受 90 分钟间隔；受单独提醒上限；安静时段例外/关闭时顺延；owner-only | `[ ]` |
+| M2.6-4 | 模块 A：备忘/提醒；migration 新增 `reminders` 表（`status ∈ {pending,sent,missed,cancelled,done}`；`UNIQUE(user_id,idem_key)`）；`memo_create` 只写 `memos`；`reminder_create` 写 `reminders` | M2.6-2、M1-12、M2-4 | 创建幂等；到点 outbox；`sent/missed/cancelled/done` 状态正确；outbox `idem_key=reminder_id + due_at`；不占社交额度、不受 90 分钟间隔；受单独提醒上限；安静时段例外/关闭时顺延；owner-only | `[~]` 2026-12-05：4A 表/存储/创建工具离线完成；outbox 发送与状态联动待 4B。新增 30 项测试；全量 664 passed、2 skipped；compileall、diff check 通过。|
 | M2.6-5 | 模块 B：检索 `search_memory` / `search_knowledge` | M2.6-2、M1-4 | 结果带来源/时间；空结果兜底 | `[ ]` |
 | M2.6-6 | 模块 C：链接总结 `summarize_url` + `providers/web.py` | M2.6-2、M0-3 | 只允许 http/https；禁内网；3 重定向/2MB/10s；正文提取；失败兜底 | `[ ]` |
 | M2.6-7 | 模块 D：新闻筛选 `get_news` | M2.6-2、M2-1、M2-3 | 按主题/时间筛选 `news_items`；3–4 条带链接；无新闻时提示/触发抓取 | `[ ]` |
@@ -152,7 +152,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 | 阻塞/风险 | 影响 | 当前应对 | 需要谁 |
 |---|---|---|---|
-| 其余 schema 缺口（仅 reminders；事件与日记/梦/总结及 media 迁移仅隔离实现） | 提醒仍可能重复或缺失；运行库尚未部署隔离迁移 | M2.6-4 的 migration；保留当前 QQ 验收实例 | AI |
+| reminders migration 008 已在隔离分支完成；4B 的发送与状态联动待实现 | 提醒创建尚未接入发送链路；隔离迁移未部署到运行库 | M2.6-4B；保留当前 QQ 验收实例 | AI |
 | 正式库尚无完整 10 问样本 | 不能把正式库分数等同完整样本库验收 | 受控样本库已验收；正式库只读评测、尊重清空边界，两种结果分开记录 | owner/AI |
 | 真机环境未常驻 | 无法复验召回/启动 | 启动 NapCat + bot；记录时间与结果 | owner |
 | LLM 上游 503（2026-11-25：`No available accounts`） | 对话失败，成功消息计数真机验证暂被阻断 | 保留 `LLMError` 兜底；上游恢复后再验证；未经 owner 指示不更换模型或 key | owner/上游 |
@@ -160,8 +160,8 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | 30 天常开主机未提供 | M5 阻塞 | 保持本地开发；M5-1 标 `[!]` | owner |
 | `webui_token` 与 NapCat 不一致 | WebUI 登录失败（不影响 WS） | 修正 `config.yaml` 或 NapCat `webui.json` | owner |
 | M2-6 验收被睡眠/连接器中断 | 连续两天自动投递证据不足，不能按连续在线观察 | 先确认 NapCat/QQ 连接器与机器人在线，再重新开始连续两天观察；手动 `/news` 不计入自动验收 | owner |
-| M2-6 验收延后 | 底座问题可能晚发现；M2.5/M2.6 堆在未验收的早报链路上 | 设检查点：M2.5+M2.6 离线完成后停止新功能，做真机验收；单日观察/手动投递不算完成 | owner/AI |
-| 隔离分支未合并/未部署 | 运行实例 `130aed9` 没有 M2-7～M2-12 能力；003–007 未应用到正式库 | 保持隔离开发；M2-6 验收完成后由 owner 决定合并、迁移和部署 | owner |
+| M2-6 验收已完成 | 底座问题可能晚发现；M2.5/M2.6 堆在未验收的早报链路上 | 连续两天真实自动投递已通过；单日观察/手动投递仍不作为验收 | owner/AI |
+| 隔离分支未合并/未部署 | 运行实例 `130aed9` 没有 M2-7～M2-12 能力；003–008 未应用到正式库 | 保持隔离开发；M2-6 验收完成后由 owner 决定合并、迁移和部署 | owner |
 | 隔离能力仅离线验证 | 真实 LLM 内容一致性、真实 QQ 投递、正式库迁移均未验收 | 合并前逐项真机/抽检；不要把 577 passed、2 skipped 的离线测试当作真机验收 | owner/AI |
 | QQ 风控/封号 | 机器人离线 | 低频主动、安静时段、不公开账号、小号测试 | owner |
 
@@ -171,7 +171,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 以下现在**绝对不做**；解冻条件写在括号里。
 
-- 合并或部署 `codex/m2-7-events`、把 003–007 应用到正式库（先完成 M2-6 真机验收并由 owner 明确批准）。
+- 合并或部署 `codex/m2-7-events`、把 003–008 应用到正式库（先完成 M2-6 真机验收并由 owner 明确批准）。
 - M3 记忆 v2（先完成 M2.5/M2.6 离线实现和 M2-6 真机检查点，再由 owner 决定）。
 - 常开部署 / VPS / 30 天实验（等 owner 提供常开主机；M5-1）。
 - 独立 App、多用户、群聊 AI、语音、表情包、文件、出站图片、图像生成。
