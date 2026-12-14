@@ -323,15 +323,16 @@ M1 召回验收：
 
 ### 5.7 工具循环（v1）
 
-M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_calls` 审计；M2.6-4A/4B 增加备忘/提醒存储、两个 owner-only 创建工具、ReminderService 和提醒 outbox 状态联动。其他业务工具及最终聊天/bot 接入尚未实现。
+M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_calls` 审计；M2.6-4A/4B 增加备忘/提醒存储、两个 owner-only 创建工具、ReminderService 和提醒 outbox 状态联动；M2.6-5 增加只读 `search_memory`/`search_knowledge` 工具。其他业务工具及最终聊天/bot 接入尚未实现。
 
 - `ToolContext` 为一次调用提供 user_id、is_owner、aware `now`、channel、channel_message_id 与 dry_run；循环按注入时钟更新本轮执行上下文。`ToolResult` 只承载文本。
+- `SearchService` 只读检索：`search_memory` 复用 `MemoryStore.search`，只查 messages，并从 `agent_state.conversation_clear_after` 读取 after_id，尊重 `/clear` 边界；不查 `memory_items`。`search_knowledge` 只查当前用户的 `knowledge_notes`，查询长度 ≥3 使用 FTS phrase，短查询使用转义后的 summary/raw LIKE。命中来源分别为 `message:{id}`、`knowledge:{id}`；返回 UTC aware 时间和最多 500 字符内容，超长加截断标记，知识笔记优先 summary，缺省时只给 raw 截断片段。工具按 Asia/Shanghai 展示时间。搜索工具只读、不调用 LLM/网络、不写 daily_events/outbox；dry_run 不改变查询行为。
 - `ToolSpec` 描述参数模型、handler、owner_only 与 enabled。`ToolRegistry` 是纯内存注册表，不读取配置或数据库，不执行 handler；注册名全局唯一且按注册顺序保存。参数模型须为 strict Pydantic object 且禁止额外字段。registry 仅将 enabled 且当前身份可用的 schema 交给 provider；每次调用仍需 resolve 检查存在、启用状态和 owner 权限，之后校验参数；schema 过滤不代替权限 gate。
 - `ToolCallingProvider` 接收 messages 与工具 schema，并返回文本、原始参数 JSON 字符串、工具调用 ID/name 和 finish reason。OpenAI 兼容适配器使用传入 client，关闭重试并设 30 秒超时；有工具时使用 `tool_choice=auto`，无工具时省略工具字段。provider 错误只暴露异常类型。
 - 每次 provider 请求最多 5 轮。每个返回的工具调用先写 `running` 审计，再解析/拒绝或执行；多调用按返回顺序串行处理，按 call ID 回传 `role=tool`。成功、执行异常、非法参数、越权、停用、未知工具和轮数超限分别记录稳定状态；无效参数、越权和停用工具不执行。handler 异常只保存异常类型并向模型回传安全错误文本。
 - `ToolAuditStore` 复用既有 `tool_calls` 表，不增加迁移、不写 `messages`；每次 start/finish 使用独立 SQLite 连接和提交，handler await 期间不持有数据库事务。本轮 `message_id` 固定为 NULL；`args` 与 `result` 最长 4000 字符，超长明确截断。审计开始失败阻止执行，结束失败向上抛出。
 - 第 5 次 provider 请求若仍返回工具调用，不执行工具；逐个记录 `limit` 并返回固定兜底“工具调用次数太多，我先停一下。”，不进行第 6 次请求。纯文本非空时直接返回；空文本抛 `empty_response`。
-- 业务工具各自放在 `src/tools/<tool_name>.py`。M2.6-4A/4B 的 `memo_create`/`reminder_create` 调用注入的 Store/ReminderService；dry-run 不写库，工具不直接写 SQL、不导入 config/bot_main。4A/4B 未接入工具循环、ConversationService 或 bot，fake provider/handler 仅用于测试。
+- 业务工具各自放在 `src/tools/<tool_name>.py`。M2.6-4A/4B 的 `memo_create`/`reminder_create` 调用注入的 Store/ReminderService；M2.6-5 的 `search_memory`/`search_knowledge` 调用只读 SearchService。创建工具 dry-run 不写库，检索工具 dry-run 照常只读查询；工具不直接写 SQL、不导入 config/bot_main。M2.6-4/5 均未接入工具循环、ConversationService 或 bot，fake provider/handler 仅用于测试。
 ### 5.8 每日阅读与兴趣选择 v0（M2-10）
 
 - 仅在隔离开发版实现，未部署。`READING_ENABLED` 默认 true、使用现有配置 bool 校验；false 时不注册 21:00 Cron，直接调用（含 dry-run）也不访问库/网络/模型。不增加 QQ 命令、发送、依赖或迁移。

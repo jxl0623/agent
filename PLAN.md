@@ -6,9 +6,9 @@
 | 项 | 值 |
 |---|---|
 | 版本 | v2.0 |
-| 更新 | 2026-12-07 |
+| 更新 | 2026-12-13 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 连续两天真机验收已完成；M2.5-1～7 离线实现已完成，真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现；M2.6-4 已完成，下一步为 M2.6-5** |
+| 当前第一优先 | **M2-6 连续两天真机验收已完成；M2.5-1～7 离线实现已完成，真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现；M2.6-4/5 已完成，下一步为 M2.6-6** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -112,7 +112,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.6-2 | 工具注册表 + Pydantic 参数 + 权限/启停契约；一工具一文件 | M1-1 | registry 可注册/查找/启停；参数校验；单测通过 | `[x]` 2026-12-04：新增 `src/tools/{__init__,contracts,registry}.py` 与 36 项注册表测试；全量 613 passed、2 skipped；compileall、diff check 通过。仅契约/注册表，无业务工具或 bot 接入。 |
 | M2.6-3 | Agent 工具循环 + owner gate + `tool_calls` 审计 | M2.6-1、M2.6-2、M1-5 | 最多 5 轮；每次调用有审计；工具错误回传；不死循环 | `[x]` 2026-12-04：新增 `src/core/tool_audit.py`、`src/core/tool_loop.py`、provider tool calling 契约及 21 项离线测试；全量 634 passed、2 skipped；compileall、diff check 通过。无业务工具或 bot 接入。 |
 | M2.6-4 | 模块 A：备忘/提醒；migration 新增 `reminders` 表（`status ∈ {pending,sent,missed,cancelled,done}`；`UNIQUE(user_id,idem_key)`）；`memo_create` 只写 `memos`；`reminder_create` 写 `reminders` | M2.6-2、M1-12、M2-4 | 创建幂等；到点 outbox；`sent/missed/cancelled/done` 状态正确；outbox `idem_key=reminder_id + due_at`；不占社交额度、不受 90 分钟间隔；受单独提醒上限；安静时段例外/关闭时顺延；owner-only | `[x]` 2026-12-13：4A+4B 的 reminders 表/存储、创建工具、outbox 发送与状态联动完成；本轮新增 23 项测试；全量 687 passed、2 skipped；compileall、diff check 通过。最终聊天接入未完成。|
-| M2.6-5 | 模块 B：检索 `search_memory` / `search_knowledge` | M2.6-2、M1-4 | 结果带来源/时间；空结果兜底 | `[ ]` |
+| M2.6-5 | 模块 B：检索 `search_memory` / `search_knowledge` | M2.6-2、M1-4 | 结果带来源/时间；空结果兜底 | `[x]` 2026-12-13：新增 `src/core/retrieval.py`、两个 owner-only 检索工具及 20 项离线测试；全量 707 passed、2 skipped；compileall、diff check 通过。只读检索，未接入聊天。 |
 | M2.6-6 | 模块 C：链接总结 `summarize_url` + `providers/web.py` | M2.6-2、M0-3 | 只允许 http/https；禁内网；3 重定向/2MB/10s；正文提取；失败兜底 | `[ ]` |
 | M2.6-7 | 模块 D：新闻筛选 `get_news` | M2.6-2、M2-1、M2-3 | 按主题/时间筛选 `news_items`；3–4 条带链接；无新闻时提示/触发抓取 | `[ ]` |
 | M2.6-8 | 工具动作进入 `daily_events` / 回顾 + 安全测试/demo | M2.6-3..7、M2-7 | 注入/SSRF/超时/循环上限测试通过；demo 通过 | `[ ]` |
