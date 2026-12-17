@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D43` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D44` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -49,5 +49,6 @@
 | D41 | 2026-12-13 | 提醒入队由 `ReminderService` 负责；outbox 终态在同一事务同步 reminder；`skipped` 视为 `missed`；`sending/sent` 不允许静默取消 | 将提醒创建、发送和状态终结集中在编排层与 outbox 事务边界内，避免重复入队或状态漂移；保留发送中的提醒，防止取消结果与实际发送不一致 |
 | D42 | 2026-12-13 | M2.6-5 只检索 `messages` 与 `knowledge_notes`；`search_memory` 尊重 `/clear`；`memory_items`/embedding 留到 M3 | 保持工具检索与现有对话记忆边界一致，避免清空前对话通过工具重新暴露；在单独评估前不扩展记忆类型或引入向量检索 |
 | D43 | 2026-12-17 | `summarize_url` 使用逐跳重解析且固定已校验 DNS 地址的 WebFetcher；限制为 http/https、3 次重定向、2MB、10 秒和文本类 MIME；网页内容作为不可信数据交给结构化摘要 | 防止 DNS rebinding、重定向绕过、私网 SSRF、无限下载及提示注入；抓取层与摘要层分离，便于离线测试且不把网页正文写入错误或日志 |
+| D44 | 2026-12-17 | `get_news` 只读筛选 `news_items`；无结果只返回固定提示，不在工具内联网抓取；owner-only；无新迁移 | 将筛选与既有新闻抓取流程分离，使正常与 dry-run 均无写入或联网副作用；复用已收录字段并限制访问权限，保持工具边界可离线验证 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D43 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D44 只记录决策与理由，不重复规则细节。

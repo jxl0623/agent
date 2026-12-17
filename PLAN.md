@@ -6,9 +6,9 @@
 | 项 | 值 |
 |---|---|
 | 版本 | v2.0 |
-| 更新 | 2026-12-13 |
+| 更新 | 2026-12-17 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 连续两天真机验收已完成；M2.5-1～7 离线实现已完成，真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现；M2.6-4/5 已完成，下一步为 M2.6-6** |
+| 当前第一优先 | **M2-6 连续两天真机验收已完成；M2.5-1～7 离线实现已完成，真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现；M2.6-4～7 已离线完成、未接入聊天，下一步为 M2.6-8** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -114,7 +114,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.6-4 | 模块 A：备忘/提醒；migration 新增 `reminders` 表（`status ∈ {pending,sent,missed,cancelled,done}`；`UNIQUE(user_id,idem_key)`）；`memo_create` 只写 `memos`；`reminder_create` 写 `reminders` | M2.6-2、M1-12、M2-4 | 创建幂等；到点 outbox；`sent/missed/cancelled/done` 状态正确；outbox `idem_key=reminder_id + due_at`；不占社交额度、不受 90 分钟间隔；受单独提醒上限；安静时段例外/关闭时顺延；owner-only | `[x]` 2026-12-13：4A+4B 的 reminders 表/存储、创建工具、outbox 发送与状态联动完成；本轮新增 23 项测试；全量 687 passed、2 skipped；compileall、diff check 通过。最终聊天接入未完成。|
 | M2.6-5 | 模块 B：检索 `search_memory` / `search_knowledge` | M2.6-2、M1-4 | 结果带来源/时间；空结果兜底 | `[x]` 2026-12-13：新增 `src/core/retrieval.py`、两个 owner-only 检索工具及 20 项离线测试；全量 707 passed、2 skipped；compileall、diff check 通过。只读检索，未接入聊天。 |
 | M2.6-6 | 模块 C：链接总结 `summarize_url` + `providers/web.py` | M2.6-2、M0-3 | 只允许 http/https；禁内网；3 重定向/2MB/10s；正文提取；失败兜底 | `[x]` 2026-12-17：新增安全 `WebFetcher`、`WebSummarizer`、owner-only `summarize_url` 工具及 46 项离线测试；逐跳固定 DNS/SSRF 校验、3 次重定向、2MB/10s 限制、HTML 正文提取、提示注入隔离和 dry-run 均通过；全量 753 passed、2 skipped；compileall 通过。未接入聊天或 bot。 |
-| M2.6-7 | 模块 D：新闻筛选 `get_news` | M2.6-2、M2-1、M2-3 | 按主题/时间筛选 `news_items`；3–4 条带链接；无新闻时提示/触发抓取 | `[ ]` |
+| M2.6-7 | 模块 D：新闻筛选 `get_news` | M2.6-2、M2-1、M2-3 | 按主题/时间只读筛选 `news_items`；最多 3–4 条带链接；无新闻时固定提示使用 /news、不自动抓取 | `[x]` 2026-12-17：新增 `src/core/news_query.py`、`src/tools/get_news.py` 和两份测试文件，共 43 项离线测试；覆盖主题多词/LIKE 转义、UTC 闭区间、排序/限额、非法行过滤、来源/上海时间/截断、owner gate 和 dry-run 零写入；全量 796 passed、2 skipped；compileall、diff check 通过。未接入聊天/bot，未提交。 |
 | M2.6-8 | 工具动作进入 `daily_events` / 回顾 + 安全测试/demo | M2.6-3..7、M2-7 | 注入/SSRF/超时/循环上限测试通过；demo 通过 | `[ ]` |
 
 ### M3 — 记忆 v2
