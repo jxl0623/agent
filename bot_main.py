@@ -23,6 +23,9 @@ from src.core.metrics import SHANGHAI
 from src.core.status import StatusService
 from src.core.scheduler import SchedulerService
 from src.core.outbox import OutboxService
+from src.core.tooling import build_tool_loop
+from src.core.tool_loop import ToolLoopError
+from src.core.tool_audit import ToolAuditError
 from src.core.news_commands import NEWS_COMMANDS, NewsCommands
 from src.jobs.morning import MORNING_WINDOW, MorningNewsJob
 from src.jobs.bedtime import BEDTIME_WINDOW, BedtimeReviewJob
@@ -30,7 +33,7 @@ from src.jobs.daily_writing import DailyWritingJob
 from src.jobs.reading import ReadingJob
 from src.jobs.dreams import DreamJob
 from src.core.dream_commands import DreamCommands, is_dream_command
-from src.providers.llm import JsonLLMProvider
+from src.providers.llm import JsonLLMProvider, OpenAIToolProvider, ToolProviderError
 from src.providers.vision import VisionProvider
 from src.storage.db import DEFAULT_DB, connect, migrate
 from src.utils.logger import logger
@@ -174,8 +177,8 @@ async def on_private(event: PrivateMessageEvent):
             except DuplicateMessage:
                 logger.debug(f"[重复消息] user={user_id}")
                 return
-            except LLMError:
-                logger.warning(f"[LLM 失败] user={user_id} message_len={len(message)}")
+            except (LLMError, ToolProviderError, ToolLoopError, ToolAuditError) as exc:
+                logger.warning("[LLM 失败] user={} error_type={}", user_id, type(exc).__name__)
                 await event.api.send_private_plain_text(user_id, "抱歉，我现在有点累，稍后再聊吧~")
                 return
             await event.api.send_private_plain_text(user_id, reply)
@@ -238,12 +241,19 @@ if __name__ == "__main__":
         migrate(con)
     finally:
         con.close()
-    conversation_service = ConversationService(DEFAULT_DB, llm_client, config.conversation.max_history_turns)
     vision_provider = VisionProvider(llm_client.client, config.openai.model)
     status_service = StatusService(DEFAULT_DB, runtime_status=scheduled_status)
     scheduler_service = SchedulerService(DEFAULT_DB)
     outbox_service = OutboxService(DEFAULT_DB, send_proactive, policy=config.outbox)
     json_llm = JsonLLMProvider(llm_client.client.with_options(timeout=30), config.openai.model)
+    tool_provider = OpenAIToolProvider(llm_client.client, config.openai.model)
+    tool_loop = build_tool_loop(
+        DEFAULT_DB, outbox=outbox_service, json_llm=json_llm, provider=tool_provider,
+    )
+    conversation_service = ConversationService(
+        DEFAULT_DB, llm_client, config.conversation.max_history_turns,
+        tool_loop=tool_loop, tool_system_prompt=llm_client.build_system_prompt(tool_mode=True),
+    )
     morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
     bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
     reading_job = ReadingJob(DEFAULT_DB, config.owner_qq, json_llm, enabled=config.reading_enabled)

@@ -2,13 +2,13 @@
 
 > **一句话**：一个运行在 QQ 上的主动式 AI 伴侣——长期记忆、主动日程、夜间反思与数字生活。
 >
-> **当前阶段**：**M2 进行中；M2-6 连续两天真机验收已完成，M2.5 离线完成，M2.6-1 API spike、M2.6-2 注册表契约、M2.6-3 循环/审计及 M2.6-4A/4B 备忘/提醒、M2.6-5 检索、M2.6-6 安全链接总结及 M2.6-7 新闻筛选工具已离线完成（工具未接入聊天，M1 已完成）**。M0 已完成；QQ 私聊、owner 白名单、SQLite 持久化上下文、入站消息幂等（migration 002）已完成；10 问关键词证据召回已完成（受控样本 10/10）；owner-only `/status` 与命令计数已通过真机观察（显示计数 1）；成功对话后的 user/assistant 消息计数仍待验证。2026-11-25 普通消息遇到上游 `503 - No available accounts`，机器人已返回 LLM 失败兜底。M1 已按 owner 批准提交为 `2101d0c`（未推送）；旧内存上下文及其专属测试已删除；其余 schema 约束属于后续阶段；新闻三源适配器、规范化/去重及中文排序摘要已实现并通过独立在线验证；独立 outbox、调度器与早报 job 已实现，早报调度/outbox 轮询/owner 命令已接入入口；真实早报 dry-run 通过；2026-12-05、2026-12-06 连续两个早上自动早报成功（各 3 条中文带链接、outbox sent、无兜底、无手动 `/news`），M2-6 已完成；M2-7 日事件、M2-8 睡前回顾、M2-9 日记/日总结、M2-10 每日阅读、M2-11 梦与 M2-12 统一 job 调用及 M2.5-1～7 仅在隔离分支实现，未部署；M2.6-4A 后全量测试 664 passed、2 skipped（2026-12-07）；M2.6-4B 后 687 passed、2 skipped（2026-12-13）；M2.6-5 后 707 passed、2 skipped（2026-12-13）；M2.6-6 后 753 passed、2 skipped（2026-12-17）；M2.6-7 后 796 passed、2 skipped（2026-12-17）；M2.5-1～7 离线实现已完成，M2.5-5 聊天图片路径已接入并通过离线验证；M2.5-6 图片 provenance 已离线完成；M2.5-7 隐私/成本保护已完成，已于 `0b994a8` 提交；M2.6-1 于 2026-12-03 完成 yyapi tool_calls API spike（10/10 单工具，多工具及结果回传通过），循环/审计已完成；最终聊天接入尚未实现；真实 QQ 收图、NapCat file_id 路径及 Clash/TUN 下 URL 路径仍待 owner 验收，30 天实验等待常开主机。
+> **当前阶段**：**M2 进行中；M2-6 连续两天真机验收已完成，M2.5 离线完成，M2.6-1 API spike、M2.6-2 注册表契约、M2.6-3 循环/审计及 M2.6-4A/4B 备忘/提醒、M2.6-5 检索、M2.6-6 安全链接总结及 M2.6-7 新闻筛选工具已离线完成；M2.6-8 已接入开发分支 owner 纯文字私聊、工具事件/回顾、安全测试与离线 demo（图片不启用工具，未部署、未提交，M1 已完成）**。M0 已完成；QQ 私聊、owner 白名单、SQLite 持久化上下文、入站消息幂等（migration 002）已完成；10 问关键词证据召回已完成（受控样本 10/10）；owner-only `/status` 与命令计数已通过真机观察（显示计数 1）；成功对话后的 user/assistant 消息计数仍待验证。2026-11-25 普通消息遇到上游 `503 - No available accounts`，机器人已返回 LLM 失败兜底。M1 已按 owner 批准提交为 `2101d0c`（未推送）；旧内存上下文及其专属测试已删除；其余 schema 约束属于后续阶段；新闻三源适配器、规范化/去重及中文排序摘要已实现并通过独立在线验证；独立 outbox、调度器与早报 job 已实现，早报调度/outbox 轮询/owner 命令已接入入口；真实早报 dry-run 通过；2026-12-05、2026-12-06 连续两个早上自动早报成功（各 3 条中文带链接、outbox sent、无兜底、无手动 `/news`），M2-6 已完成；M2-7 日事件、M2-8 睡前回顾、M2-9 日记/日总结、M2-10 每日阅读、M2-11 梦与 M2-12 统一 job 调用及 M2.5-1～7 仅在隔离分支实现，未部署；M2.6-4A 后全量测试 664 passed、2 skipped（2026-12-07）；M2.6-4B 后 687 passed、2 skipped（2026-12-13）；M2.6-5 后 707 passed、2 skipped（2026-12-13）；M2.6-6 后 753 passed、2 skipped（2026-12-17）；M2.6-7 后 796 passed、2 skipped（2026-12-17）；M2.6-8 后 859 passed、2 skipped；M2.5-1～7 离线实现已完成，M2.5-5 聊天图片路径已接入并通过离线验证；M2.5-6 图片 provenance 已离线完成；M2.5-7 隐私/成本保护已完成，已于 `0b994a8` 提交；M2.6-1 于 2026-12-03 完成 yyapi tool_calls API spike（10/10 单工具，多工具及结果回传通过），循环/审计已完成；开发分支已接入 owner 纯文字工具聊天，图片不启用工具，运行实例仍 130aed9；真实 QQ 收图、NapCat file_id 路径及 Clash/TUN 下 URL 路径仍待 owner 验收，30 天实验等待常开主机。
 >
 > **给 Codex**：先读下方「给 Codex 的交接协议」，再读 §2、§4。任务只在 `PLAN.md`，不要从本文件推断 TODO。
 
 | 项 | 值 |
 |---|---|
-| 更新时间 | 2026-12-13 |
+| 更新时间 | 2026-12-17 |
 | 事实来源 | **本文档**（只负责现状、运行、红线、索引） |
 | 任务与验收 | [`PLAN.md`](PLAN.md) |
 | 决策详情 | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
@@ -27,16 +27,16 @@
 1. 读本协议、§2 当前状态表、§4 核心约束。
 2. 读 `PLAN.md` §0 和当前任务行；只做该任务，不提前做下一阶段。任务为 `[x]` 不要重做；为 `[!]` 先报告阻塞。
 3. 读 `docs/DESIGN.md` 对应章节；表结构以 `src/storage/migrations/*.sql` 为准。
-4. 跑 `python -m pytest -q` 确认基线（2026-12-17 复跑 796 passed、2 skipped）；跑 `git status --short` 确认工作区状态。
+4. 跑 `python -m pytest -q` 确认基线（M2.6-8 复跑 859 passed、2 skipped）；跑 `git status --short` 确认工作区状态。
 5. 文档/代码冲突时，以代码、测试、正式库现状为准；先报告，不要猜。
 
 ### 当前执行边界（2026-11-28）
 
 - 里程碑：**M1 已完成**；M1 代码已按 owner 批准提交（`2101d0c`，未推送）；owner 已明确授权进入 M2，当前已实现新闻三源适配器、规范化/去重、中文排序摘要、独立 outbox 及调度器；调度在 bot.on_startup 启动、on_close 关闭；早报与 outbox 轮询已接入，M2-6 连续两天真机投递已完成；2026-11-28 09:08:21 的手动 `/news` 已由 owner 截图确认送达，不等同自动定时投递；M2-6 的完整验收见 §2 证据。
 - 已完成：M1-1..M1-12；10 问关键词证据召回：受控样本库 10/10，正式库只读快照 1/10（样本未完整覆盖且尊重清空边界）；任务前基线为 577 passed、2 skipped（2026-12-02）；M2.6-2 后全量为 613 passed、2 skipped（2026-12-04）。
-- 隔离开发：owner 要求在早报验收期间继续项目；本分支为 `codex/m2-7-events`，目录 `D:\agent\temp\m2-7-events`，分支已有 `ed8fb3e`（M2-7～M2-12 提交范围 `df08ff8..893344d`；M2.5-1/2 于 `1f99bc9` 完成，M2.5-3 于 `fba9d72` 完成；M2.5-4 已在 `0f17c05`；M2.5-5 已完成于 `ed8fb3e`；M2.5-6 已于 `ada0f3e` 提交，M2.5-7 已于 `0b994a8` 提交）。M2-7～M2-12 最初基于 schema v6；M2.5-2 的 migration 007 将隔离开发库升级路径扩展到 v7，M2.5-1/2/3/4/5/6/7 均未合并、未部署。运行目录 `D:\agent` 固定于 `130aed9`，不切换分支、不运行迁移、不共用数据或配置文件；是否重启由 owner 决定。主工作区文档和 261 项测试基线对应 `130aed9`，仍是旧版，不能用来判断本分支能力。2026-11-28 历史复跑为 462 passed；M2.5-4 历史全量复跑为 532 passed、2 skipped；M2.5-7 当前全量复跑为 577 passed、2 skipped，compileall 通过。
+- 隔离开发：owner 要求在早报验收期间继续项目；本分支为 `codex/m2-7-events`，目录 `D:\agent\temp\m2-7-events`，分支已有 `ed8fb3e`（M2-7～M2-12 提交范围 `df08ff8..893344d`；M2.5-1/2 于 `1f99bc9` 完成，M2.5-3 于 `fba9d72` 完成；M2.5-4 已在 `0f17c05`；M2.5-5 已完成于 `ed8fb3e`；M2.5-6 已于 `ada0f3e` 提交，M2.5-7 已于 `0b994a8` 提交）。M2-7～M2-12 最初基于 schema v6；M2.5-2 的 migration 007 将隔离开发库升级路径扩展到 v7，M2.5-1/2/3/4/5/6/7 均未合并、未部署。运行目录 `D:\agent` 固定于 `130aed9`，不切换分支、不运行迁移、不共用数据或配置文件；是否重启由 owner 决定。主工作区文档和 261 项测试基线对应 `130aed9`，仍是旧版，不能用来判断本分支能力。2026-11-28 历史复跑为 462 passed；M2.5-4 历史全量复跑为 532 passed、2 skipped；M2.5-7 当时全量复跑为 577 passed、2 skipped，compileall 通过。
 - 真机计数证据：`/status` 显示命令计数为 1；成功对话后的 user/assistant 计数仍待验证。2026-11-25 一条普通消息遇到上游 `503 - No available accounts`，LLM 失败兜底已触发；该次未验证成功消息计数。
-- 未完成：M2.5-1/2/3 离线实现已完成；M2.5-4 视觉 provider 已在 `0f17c05`；M2.5-5 聊天图片路径已完成于 `ed8fb3e`，真实 QQ/URL 验收待 owner；M2.5-6 图片事件 provenance 已于 `ada0f3e` 提交；M2.5-7 已于 `0b994a8` 提交；真实 QQ/URL 验收仍待 owner；M2.6-1 spike、M2.6-2 注册表契约及 M2.6-3 循环/审计已完成；M2.6-4A/4B 备忘/提醒创建、outbox 发送与状态联动、M2.6-5 检索工具、M2.6-6 安全链接总结及 M2.6-7 新闻筛选已离线完成并提交（M2.6-6 `8034f5c`、M2.6-7 `c8b69fa`），均未接入聊天；M2.6-8 及后续需主控派发，**不要自动开始 M3**。
+- 未完成：M2.5-1/2/3 离线实现已完成；M2.5-4 视觉 provider 已在 `0f17c05`；M2.5-5 聊天图片路径已完成于 `ed8fb3e`，真实 QQ/URL 验收待 owner；M2.5-6 图片事件 provenance 已于 `ada0f3e` 提交；M2.5-7 已于 `0b994a8` 提交；真实 QQ/URL 验收仍待 owner；M2.6-1 spike、M2.6-2 注册表契约及 M2.6-3 循环/审计已完成；M2.6-4A/4B 备忘/提醒创建、outbox 发送与状态联动、M2.6-5 检索工具、M2.6-6 安全链接总结及 M2.6-7 新闻筛选已离线完成并提交（M2.6-6 `8034f5c`、M2.6-7 `c8b69fa`），M2.6-8 已在开发分支完成 owner 文字聊天接入、4 类工具事件/回顾及安全测试/demo，未提交；部署检查点需 owner 明确批准，**不要自动开始 M3**。
 - 正式库于 2026-11-29 只读核对为 schema v3（versions 1, 2, 3）；001/002 已应用，003–007 仅在临时库验证。**不要手动迁移/修改正式库**；验证迁移用副本或临时库。
 - M1 已提交到 `2101d0c`；不要用 `git reset --hard`/`git checkout --`/`git clean` 丢弃后续改动。
 - 不要为测试启动 `bot_main.py`/NapCat：会连接真实 QQ 并迁移正式库；真机验证由 owner 做。
@@ -55,7 +55,7 @@
 
 - `bot_main.py` 是 composition root；handler 不写 SQL、不直接调 LLM、不发 HTTP。
 - 当前对话路径：`bot_main.py` → `src/core/conversation.py` → `src/core/memory.py` → `src/storage/db.py`；状态查询走 `src/core/status.py` 的 SQLite 只读连接；消息与命令的每日计数走 `src/core/metrics.py`，命令入口调用 `ConversationService.apply_command`。
-- `src/channels/`、`src/core/agent.py` 与 `src/jobs/contracts.py` 仍是契约；`src/jobs/morning.py` 已串联新闻抓取、结构化排序摘要与 outbox，并接入机器人入口；私聊 LLM 仍在 `src/llm/client.py`。
+- `src/channels/`、`src/core/agent.py` 与 `src/jobs/contracts.py` 仍是契约；`src/jobs/morning.py` 已串联新闻抓取、结构化排序摘要与 outbox，并接入机器人入口；开发分支 owner 文字路径由 tooling/ToolLoop 调用 ToolCallingProvider，图片和未启用工具的旧路径仍用 `src/llm/client.py`。
 - 旧内存上下文 `src/llm/context.py` 及专属测试已在 M1-10 删除；当前持久上下文实现位于 `src/core/conversation.py`。
 - 入站消息必须带 `(channel, channel_message_id)`；重复投递丢弃；检索发生在写入当前消息之前；写入用 `add_turn` 原子完成。
 - 不要移除或弱化 owner gate、`channel_message_id` 查重、检索先于写入、`LLMError` 兜底；它们是 M1 验收点。
@@ -112,7 +112,7 @@ git status --short
 项目是一个只服务唯一 owner 的 QQ AI 伴侣，目标是持久记忆、主动日程、夜间反思和数字生活；先做到自己每天愿意用，再把真实数据与工程写成简历项目。
 
 - **现在能跑**：owner 私聊对话、非 owner 私聊静默、群聊静默、`/help`、`/clear`、owner-only `/status`、每日消息/命令计数；真机已观察到命令计数为 1，成功对话消息计数待验证；SQLite 持久化上下文与有限历史召回。
-- **运行验收中**：M2-6 已于 2026-12-05、2026-12-06 连续两个早上完成自动早报验收：两次 `job_runs` 均为 success，outbox 均 sent、attempts=1，各 3 条中文带链接、无兜底；两天命令计数均为 1（仅 `/status`），无手动 `/news`。M2.5 图片离线能力已完成，真实 QQ/URL 路径待 owner 验收；M2.6-1/2/3 已完成 API spike、注册表契约、工具循环与审计；M2.6-4 已完成备忘/提醒创建、outbox 发送及状态联动；M2.6-5 已完成只读检索工具；M2.6-6 已完成安全网页抓取和链接总结工具；M2.6-7 已离线完成只读新闻筛选工具并于 `c8b69fa` 提交；最终聊天接入未实现；记忆 v2 未开始。
+- **运行验收中**：M2-6 已于 2026-12-05、2026-12-06 连续两个早上完成自动早报验收：两次 `job_runs` 均为 success，outbox 均 sent、attempts=1，各 3 条中文带链接、无兜底；两天命令计数均为 1（仅 `/status`），无手动 `/news`。M2.5 图片离线能力已完成，真实 QQ/URL 路径待 owner 验收；M2.6-1/2/3 已完成 API spike、注册表契约、工具循环与审计；M2.6-4 已完成备忘/提醒创建、outbox 发送及状态联动；M2.6-5 已完成只读检索工具；M2.6-6 已完成安全网页抓取和链接总结工具；M2.6-7 已离线完成只读新闻筛选工具并于 `c8b69fa` 提交；M2.6-8 已在开发分支接入 owner 纯文字聊天（图片不启用工具）、工具事件/回顾及离线 demo，未提交、未部署；记忆 v2 未开始。
 - **数据完整性**：入站消息幂等（`channel_message_id` + 部分唯一索引）已实现；隔离分支已补齐 `daily_events.ts/dedupe_key` 和知识来源字段（未部署）；日记/总结唯一约束与 `source_event_ids`（005）、梦唯一约束与来源字段（006）、media 去重及多消息关联（007）、reminders 表与幂等创建（008）均已实现；迁移未部署。
 - **代码状态**：M1 已提交（`2101d0c`，未推送）；`src/providers/news.py`、`src/providers/llm.py`、`src/core/news.py`、`src/jobs/morning.py` 已组成早报链路；channels/agent 仍是契约；对话路径仍是 `bot_main.py` + `src/core/conversation.py`。
 
@@ -146,7 +146,7 @@ netstat -ano | findstr :3001
 python -m pytest -q
 ```
 
-看到 `Bot 已就绪` 即启动成功；本分支当前测试为 **796 passed、2 skipped**（2026-12-17 复跑）。只允许一个 bot 实例，重复启动会重复回复；关闭时先关 bot，再关 NapCat/QQ。
+看到 `Bot 已就绪` 即启动成功；本分支当前测试为 **859 passed、2 skipped**（M2.6-8 全量复跑）。只允许一个 bot 实例，重复启动会重复回复；关闭时先关 bot，再关 NapCat/QQ。
 
 ---
 
@@ -178,7 +178,7 @@ python -m pytest -q
 | outbox（幂等 / 7 状态 / 社交和提醒策略） | ✅ `core/outbox.py` + migration 003 | ✅ 含写锁竞争不阻塞事件循环 | ✅ 早报发送 + 30 秒轮询，发送端强制 owner | ✅ 早报连续两天真机送达；提醒创建/发送/状态联动离线通过，未接运行实例 | ✅ 基础实现 `870058e`；运行接入随 M2-6 提交 |
 | 调度器（窗口/jitter/job_runs 幂等） | ✅ `core/scheduler.py` | ✅ 含早报/outbox 注册与状态展示、M2-12 时钟透传 | ✅ 入口启动/关闭；窗口内随机早报 + 30 秒 outbox | ✅ 2026-12-05/06 连续两天自动早报 | ✅ 基础实现 `870058e`；早报注册随 M2-6 提交 |
 | 统一 job 手动执行 / dry-run / fake clock（M2-12） | ✅ SchedulerService.run_job + 5 个业务 job 均接收 `now`/`dry_run` | ✅ 固定时钟、不等待真实业务时段；dry-run 不发 QQ、不写业务结果 | ✅ 早报/回顾定时入口保留注入时钟 | ⚠️ 仅离线验证 | ✅ 随 M2-12 隔离提交 |
-| 日事件记录与知识来源 | ✅ `core/events.py`、`MemoryStore.record_event`、004 | ✅ UTC/上海日界线、并发/重启去重、事务/迁移回滚、来源链 | ⚠️ 消息/新闻自动记录仅在隔离分支；知识/备忘/媒体复用接口 | ❌ 未部署 | ✅ 随 M2-7 隔离提交 |
+| 日事件记录与知识来源 | ✅ `core/events.py`、`MemoryStore.record_event`、004 | ✅ UTC/上海日界线、并发/重启去重、事务/迁移回滚、来源链 | ⚠️ 消息/新闻/媒体与四类成功工具动作在隔离分支自动记录，未部署 | ❌ 未部署 | ⚠️ 基础能力随 M2-7 隔离提交；M2.6-8 工具事件未提交 |
 | 其余主动消息 jobs / 启动补偿 | ❌ | ❌ | ❌ | ❌ | ❌ |
 | 新闻三源适配器（量子位 / arXiv / Google AI Blog） | ✅ | ✅ 9 项离线测试 | ✅ 早报调用 | — 独立在线抓取 10/10/20 条，非 QQ 真机 | ✅ `870058e` |
 | 新闻规范化 / 去重（canonical URL、标题指纹、tracking 清理） | ✅ | ✅ 20 项新增测试；保留较新条目与原始 URL | ✅ 早报调用 | — 真实三源 40 条；本次无自然重复 | ✅ `870058e` |
@@ -189,7 +189,7 @@ python -m pytest -q
 | 梦 | ✅ `core/dreams.py` + `jobs/dreams.py` + `core/dream_commands.py`；明确标注虚构重组 | ✅ 新增 53 项：来源/并发/跨日/dry-run/迁移/命令权限 | ⚠️ 开发版 23:45 内部任务、`/dream [YYYY-MM-DD]` 只读查看与状态；未部署 | ❌ 真实 LLM/QQ 待验收 | ✅ 随 M2-11 隔离提交 |
 | 轻量数字生活 / 每日阅读笔记 | ✅ `core/reading.py` + `jobs/reading.py`；仅据 RSS/Atom 提要 | ✅ 阅读/配置新增 46 项：来源引文/兴趣隔离、幂等/原子、跨日、开关、日记引用 | ⚠️ 开发版注册 21:00 内部任务与状态；READING_ENABLED 可关闭，未部署 | ❌ 真实源/模型待验收 | ✅ 随 M2-10 隔离提交 |
 | 多模态图片 v1（入站） | ✅ M2.5-1～7 离线能力完成：聊天/媒体关联与图片事件已接入隔离入口；新增每日额度、描述缓存和视觉缩略图，代码仍在隔离工作树，未部署 | ✅ 全量 577 passed、2 skipped；额度/上海日期/用户隔离/缓存/缩略图/原图保留均覆盖 | ✅ 隔离分支 `bot_main.py` 已调用；运行实例未切换 | ⚠️ 真实 QQ 收图、NapCat image file_id 的 get_file 结果及 Clash/TUN 下 URL 路径待 owner 验收 | ⚠️ M2.5-1/2 于 `1f99bc9`；M2.5-3 于 `fba9d72`；M2.5-4 于 `0f17c05`；M2.5-5 于 `ed8fb3e`；M2.5-6 于 `ada0f3e`；M2.5-7 于 `0b994a8` |
-| 工具调用 v1（四模块 + Agent loop + 审计） | ⚠️ 注册表/循环/审计、4A+4B 备忘提醒、M2.6-5 检索、M2.6-6 安全链接总结及 M2.6-7 新闻筛选已离线完成；所有业务工具均未接入聊天 | ✅ registry/loop、提醒状态联动、只读检索及安全抓取（逐跳 SSRF、重定向/大小/超时/MIME、正文提取、提示注入隔离）与新闻筛选（主题/时间/排序/字面转义/零写入）测试已通过；全量结果见下方证据；未测真实工具调用 | ❌ | ❌ 未做真实 QQ 验收；M2.6-1 仅 yyapi API spike | ⚠️ M2.6-7 已于 `c8b69fa` 提交（未推送）；M2.6-6 已于 `8034f5c` 提交（未推送）；M2.6-5 已于 `8d74d9b` 提交；M2.6-4B 与 migration 008 已在此前提交；spike 已于 `dd7bab4` 提交 |
+| 工具调用 v1（四模块 + Agent loop + 审计） | ✅ M2.6-1～8 离线完成；六工具已接开发分支 owner 纯文字私聊，4 类成功动作进入 daily_events/回顾；图片不启用工具 | ✅ 全量 859 passed、2 skipped；本轮新增 63 项（四份新增文件 48 项 + loop/bot 追加 15 项）；安全测试和离线 demo 通过 | ✅ 开发分支入口已组装；运行实例 130aed9 未部署 | ❌ 工具聊天无真实 QQ 验收；M2.6-1 仅 yyapi API spike | ⚠️ M2.6-8 未提交；M2.6-1～7 已提交，HEAD dd6ebb2；本轮不 commit/push/merge/部署 |
 | 记忆 v2（embeddings / hybrid / 50 问 / consolidation） | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `daily_metrics` v1（user/assistant 消息与命令计数） | ✅ | ✅ | ✅ | ⚠️ 命令计数已见 1；成功对话消息计数待验证 | ✅ |
 | `/status`（状态、上海今日消息/命令数） | ✅ | ✅ | ✅ | ⚠️ 已真机看到命令计数 1；消息计数待成功对话验证 | ✅ |
@@ -208,12 +208,14 @@ python -m pytest -q
 - M2.6-4A/4B（2026-12-13）：migration 008、MemoStore、ReminderStore、owner-only `memo_create`/`reminder_create`、ReminderService 和 outbox reminder 状态同步已完成；创建幂等、pending→sent/missed/cancelled/done、failed 取消、sending 拦截、skipped→missed、dry-run 和重复入队保护均由定向测试覆盖。提醒/outbox/工具定向测试 94 passed；全量 687 passed、2 skipped；compileall、diff check 通过。实现已于 `05ffcae` 提交，正式库/QQ 未访问。
 - M2.6-5（2026-12-13）：新增只读 `SearchService`、`search_memory`/`search_knowledge` owner-only 工具和 20 项测试；messages 检索复用 `MemoryStore.search` 并应用 `conversation_clear_after`，knowledge_notes 按长度走 FTS phrase 或转义 LIKE；返回 UTC aware 来源命中，工具以上海时间展示，内容最多 500 字符。定向测试 20 passed；全量 707 passed、2 skipped；compileall、diff check 通过。未接工具循环、ConversationService 或 bot，未访问正式库/QQ，未提交。
 - M2.6-6（2026-12-17）：新增 `WebFetcher`、`WebSummarizer` 与 owner-only `summarize_url`；仅允许 http/https，逐跳解析并固定全部已校验 global 地址，限制 3 次重定向、2MB、10 秒和文本类 MIME，HTML 跳过非正文标签并截断到 8000 字符；摘要提示把网页视为不可信数据，复用 JsonLLMProvider 的一次结构化修复。定向测试 46 passed；全量 753 passed、2 skipped；compileall 通过。未接工具循环、ConversationService 或 bot，未调用真实网络/LLM，未访问正式库/QQ，未提交。
+- M2.6-8（2026-12-17，未提交）：开发分支 owner 纯文字私聊经工厂组装六工具进入 ToolLoop，图片保持无工具路径；成功审计后仅四类非空成功动作记 tool 事件，UTC/上海日期、审计来源链、500 字符截断、去重和回顾引用均验证。新增 63 项测试：四份新文件定向 48 passed，原 loop/bot 文件只追加 15 项；全量 859 passed、2 skipped；compileall 与离线 demo（退出码 0）通过，diff check 通过。注入隔离、私网/DNS/重定向/mapped IPv6 拦截、resolver/fetch 超时、5 次 provider/4 次执行/4 success+1 limit、敏感异常脱敏和事件故障隔离通过。运行实例保持 130aed9；未访问正式库，未启动真实 QQ/NapCat/bot，未联网/调用真实 LLM。
+- M2.6-8 边界：写操作不二次确认（仅提示词要求意图/内容/时间明确，不明确先问）；工具事件尽力而为，失败只记异常类型；审计 message_id 仍为 NULL；链接/多轮工具可能变慢；工具动作与最终消息不在同一事务，回答失败不撤销已成功动作。未部署能力不等于真机已验收。
 - M2.6-7（2026-12-17）：新增只读 `NewsQueryService` 与 owner-only `get_news`，仅查询 news_items 七个字段；主题多词 AND、LIKE 字面转义、UTC 时间闭区间、发布时间/score/id 降序、非法行过滤和 3–4 条上限均通过；按上海时间展示来源与链接，标题/摘要各最多 200 字符。定向测试 43 passed；全量 796 passed、2 skipped；compileall、diff check 通过。正常与 dry-run 结果一致，全表行数与内容不变；无结果仅返回固定提示，不自动抓取。未接工具循环、ConversationService 或 bot，未联网/调用真实 LLM，未访问正式库/QQ；已提交为 `c8b69fa`。
 - M2.6-1 spike（2026-12-03）：yyapi `claude-sonnet-5` 10/10 单工具调用合法；多工具返回 2 个且均合法；对应 `role=tool` 结果回传后返回最终文本；共 12 次请求，无错误。API 平均延迟 2215.82 ms（单工具），token/费用未记录。仅验证兼容接口，不代表生产工具或 QQ 已接入；脚本和报告已于 `dd7bab4` 提交。详见 `docs/spikes/M2.6-1_tool_calls_spike.md`。
 
 - 真机：owner 已在 2026-11-24 提供旧内容召回、`/clear` 隔离、新内容召回与重启后召回的手测结果；清空后的误导性“首次对话”提示已修复并手测通过。2026-11-25 只读核对正式库 schema v2、1 个用户、46 条消息；旧消息仍在，清空边界生效。
 - 召回：`data/eval/results/20261125T042846Z_seed_1614a293.json` 为受控样本库 10/10；`20261125T042845Z_database_61f52ae0.json` 为正式库快照 1/10。前两条代号在清空边界之前，第三条可召回；其余合成样本未完整进入正式库。报告不含正文/账号，正式库文件哈希未变化；口径见 `tests/eval/README.md`。
-- 测试：`python -m pytest -q` → 687 passed、2 skipped（2026-12-13，M2.6-4B 后）；本轮相对 4A 新增 23 项测试，覆盖提醒创建→outbox、幂等入队、sent/missed/skipped 同步、cancel/complete、sending 拦截、失败重试和工具 dry-run。两个跳过项均为 Windows symlink 权限测试；compileall 与 `git diff --check` 通过。
+- 测试：`python -m pytest -q` → 859 passed、2 skipped（M2.6-8 全量复跑）；相对 796 基线新增 63 项，四份新增文件合计 48 passed；两个 skipped 仍为 Windows symlink 权限测试；compileall、离线 demo（退出码 0）与 `git diff --check` 通过。历史 4B 提醒状态联动验收结论不变。
 - 早报验收（已完成）：2026-12-05 自动早报 09:10:49 开始、09:10:55 outbox sent，3 条中文带链接；2026-12-06 自动早报 08:04:55 开始、08:05:01 outbox sent，3 条中文带链接。两次 `job_runs` 均 success、attempts=1、无兜底；两天命令计数均 1（仅 `/status`），无手动 `/news`。2026-11-28 手动 `/news` 与 2026-11-29 单日自动兜底只保留历史观察，不计入验收。
 - 隔离分支核对（2026-11-30）：基线 HEAD `1f99bc9`；M2.5-3 阻塞修复后全量 pytest 514 passed、2 skipped，compileall 通过。NcatBot file_id 路径改用 `event.api.get_file(file_id)`；URL 仅允许解析到 global IP，最多 5 次重定向且每跳复验；本地路径须位于显式 `allowed_local_roots`。正式库未访问或迁移。隔离分支未合并、未部署；真实 QQ 收图及 get_file 对真实 image file_id 的支持仍待 owner 真机验收。
 - M2.5-1 spike（2026-11-29）：NcatBot 5.5.11 的 Image 字段、filter_image()、异步 event.get_attachments()、本地文件/URL mock 下载、图文保留和 4 图上限通过离线自检；本轮 yyapi data URL 成功（3076.33 ms，193 字符），远程 HTTPS URL 成功（1766.98 ms，114 字符），均有中文且无错误。M2.5-1 标记 [x]，真实 QQ 收图仍由 owner 验收；详见 docs/spikes/M2.5-1_vision_spike.md。
@@ -276,14 +278,14 @@ QQ → NapCat (WS 3001) → NcatBot 5.5.11 → bot_main.py
 ```text
 bot_main.py              当前入口（NcatBot 事件 + 私聊 AI）
 src/config.py            .env / config.yaml 读取；owner 判断
-src/core/                conversation.py、memory.py、metrics.py、status.py、news.py、news_commands.py、outbox.py、scheduler.py（已用）；隔离分支另有 events.py、review.py、daily_writing.py、reading.py、dreams.py、dream_commands.py、memos.py、reminders.py；agent.py（契约）
+src/core/                conversation.py、memory.py、metrics.py、status.py、news.py、news_commands.py、outbox.py、scheduler.py、tooling.py、tool_events.py、tool_loop.py（开发分支已用）；隔离分支另有 events.py、review.py、daily_writing.py、reading.py、dreams.py、dream_commands.py、memos.py、reminders.py；agent.py（契约）
 src/storage/             db.py + migrations/001–008（隔离分支 schema v8；正式库 schema v3，003–008 未应用）
 src/llm/                 client.py（当前私聊 LLM）
 src/providers/           news.py（三源抓取）、llm.py（JSON 结构化调用）、vision.py（图片描述/OCR JSON）；core/media_image.py（只供视觉请求的缩略图）
 src/jobs/                morning.py；隔离分支另有 bedtime.py、daily_writing.py、reading.py、dreams.py；contracts.py（契约）
 src/channels/            qq.py（契约，未接管运行）
 src/utils/               logger.py、napcat_sync.py
-tests/unit/              796 passed、2 skipped（2026-12-17；M2.6-7 后）
+tests/unit/              859 passed、2 skipped（M2.6-8 后）
 docs/                    DESIGN / DECISIONS / references / spikes
 ```
 
@@ -326,6 +328,8 @@ docs/                    DESIGN / DECISIONS / references / spikes
 | 结构化输出 | `json_object` + 严格 schema + 接地校验 + 单次修复重试 | D22 |
 | 新闻 | 量子位 + arXiv + Google AI Blog；HF 可选；新闻 48h/论文 72h | D14、D23 |
 | 新闻筛选工具 | get_news 仅 owner 只读筛选 news_items；无结果固定提示，不自动抓取；无迁移 | D44 |
+| 工具聊天接入 | 仅 owner 纯文字，图片不启用；提示词约束写操作；错误走既有兜底且不存本轮 | D45 |
+| 工具事件 | 仅四类成功动作、审计来源链、幂等与 500 截断；记录失败不中断聊天 | D46 |
 | 单用户/本地 | 仅 owner；本地优先；30 天实验等常开主机 | D07–D09、D13 |
 | 多模态/工具 | 多模态只做入站图片；工具 v1 四模块、无 shell/文件写；纯内存注册契约 | D18、D19、D39 |
 | 提醒数据模型 | 独立 reminders 表；状态 pending/sent/missed/cancelled/done；创建幂等 | D34 |
@@ -336,10 +340,10 @@ docs/                    DESIGN / DECISIONS / references / spikes
 | 验收节奏 | M2-6 延后，先做 M2.5；离线完成后的真机检查点不变 | D37 |
 | M2.5 图片存储 | 先存未关联 media；聊天成功后再 link，不写部分 user message | D38 |
 
-完整决策日志（D01–D44；日期、理由、历史编号对照）见 [`docs/DECISIONS.md`](docs/DECISIONS.md)。
+完整决策日志（D01–D46；日期、理由、历史编号对照）见 [`docs/DECISIONS.md`](docs/DECISIONS.md)。
 
 ---
 
 ## 6. 下一步
 
-M1 已完成；M2-1～M2-6 已实现，M2-6 早报已连续两天真机验收完成；M2-7～M2-12 及 M2.5-1～7 已在隔离工作树实现；M2.5-5 图片聊天接入与 M2.5-6 图片事件通过全量 577 passed、2 skipped 和 compileall；M2.5-6 已于 `ada0f3e` 提交，M2.5-7 已于 `0b994a8` 提交。M2.6-1/2/3 已提交，M2.6-4B 已在此前提交；M2.6-5 检索工具已于 `8d74d9b` 提交；M2.6-6 安全链接总结已于 `8034f5c` 提交；M2.6-7 新闻筛选工具已于 `c8b69fa` 提交，下一步为 M2.6-8；migration 008 已随 `2f30211` 提交；最终聊天接入和 M2.5 真实 QQ 收图、NapCat file_id 与 URL 路径待 owner 验收。运行实例继续保持 `130aed9`；在 owner 明确批准前，不合并隔离分支、不部署、不迁移正式库。后续任务、顺序与验收标准见 [`PLAN.md`](PLAN.md)，按 owner 明确指示执行。
+M1 已完成；M2-1～M2-6 已实现，M2-6 早报已连续两天真机验收完成；M2-7～M2-12 及 M2.5-1～7 已在隔离工作树实现；M2.5-5 图片聊天接入与 M2.5-6 图片事件通过全量 577 passed、2 skipped 和 compileall；M2.5-6 已于 `ada0f3e` 提交，M2.5-7 已于 `0b994a8` 提交。M2.6-1/2/3 已提交，M2.6-4B 已在此前提交；M2.6-5 检索工具已于 `8d74d9b` 提交；M2.6-6 安全链接总结已于 `8034f5c` 提交；M2.6-7 新闻筛选工具已于 `c8b69fa` 提交，M2.6-8 已在工作区离线完成、未提交，下一步仅为 owner 批准的 M2.5 图片与工具部署/真机检查点；migration 008 已随 `2f30211` 提交；开发分支 owner 纯文字工具聊天已接入（图片不启用工具），工具聊天与 M2.5 真实 QQ 收图、NapCat file_id 与 URL 路径待 owner 验收。运行实例继续保持 `130aed9`；在 owner 明确批准前，不合并隔离分支、不部署、不迁移正式库。M3 未开始，不自动开始 M3。后续任务、顺序与验收标准见 [`PLAN.md`](PLAN.md)，按 owner 明确指示执行。

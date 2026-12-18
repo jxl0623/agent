@@ -15,6 +15,7 @@ from src.core.news_commands import NEWS_COMMANDS
 from src.core.dream_commands import is_dream_command
 from src.core.metrics import SHANGHAI, MetricsStore, utc_text
 from src.storage.db import connect
+from src.tools import ToolContext
 from src.utils.logger import logger
 
 
@@ -29,7 +30,16 @@ CLEARED_CONTEXT_NOTICE = (
 
 
 class ConversationService:
-    def __init__(self, db_path: Path, llm, max_turns: int, clock=None):
+    def __init__(
+        self, db_path: Path, llm, max_turns: int, clock=None, *,
+        tool_loop=None, tool_system_prompt=None,
+    ):
+        if tool_loop is not None and (
+            not isinstance(tool_system_prompt, str) or not tool_system_prompt.strip()
+        ):
+            raise ValueError("tool_system_prompt must be a nonempty string")
+        self.tool_loop = tool_loop
+        self.tool_system_prompt = tool_system_prompt
         self.db_path = db_path
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.llm = llm
@@ -249,7 +259,17 @@ class ConversationService:
         self._raise_if_duplicate(channel, normalized)
 
         history = self._history(user_id, text)
-        reply = await self.llm.chat_with_context(text, history)
+        if self.tool_loop is None:
+            reply = await self.llm.chat_with_context(text, history)
+        else:
+            messages = [{"role": "system", "content": self.tool_system_prompt}] + history + [
+                {"role": "user", "content": text},
+            ]
+            context = ToolContext(
+                str(user_id), True, self.clock(), channel=channel,
+                channel_message_id=normalized, dry_run=False,
+            )
+            reply = await self.tool_loop.run(messages, context)
         if not isinstance(reply, str) or not reply:
             raise ValueError("empty model response")
         now = self.clock()

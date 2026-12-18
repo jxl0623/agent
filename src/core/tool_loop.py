@@ -7,6 +7,8 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
+from loguru import logger
+
 from src.core.tool_audit import ToolAuditStore
 from src.providers.llm import ToolCall, ToolCallingProvider, ToolCompletion
 from src.tools import ToolContext, ToolError, ToolResult, ToolRegistry
@@ -60,6 +62,7 @@ class ToolLoop:
         *,
         max_rounds: int = 5,
         clock: Callable[[], datetime] | None = None,
+        event_recorder=None,
     ):
         if type(max_rounds) is not int or not 1 <= max_rounds <= 5:
             raise ValueError("max_rounds must be between 1 and 5")
@@ -67,6 +70,7 @@ class ToolLoop:
         self.provider = provider
         self.audit = audit
         self.max_rounds = max_rounds
+        self.event_recorder = event_recorder
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
     async def run(
@@ -160,6 +164,11 @@ class ToolLoop:
             return
 
         self.audit.finish(audit_id, status="success", result=output.content)
+        if self.event_recorder is not None:
+            try:
+                self.event_recorder(audit_id, tool_name, arguments, output.content, context)
+            except Exception as exc:
+                logger.warning("[工具事件失败] error_type={}", type(exc).__name__)
         working.append({
             "role": "tool",
             "tool_call_id": call.id,

@@ -8,7 +8,7 @@
 | 版本 | v2.0 |
 | 更新 | 2026-12-17 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 连续两天真机验收已完成；M2.5-1～7 离线实现已完成，真实 QQ/URL 验收待 owner；M2-7～M2-12 已在隔离分支实现；M2.6-4～7 已离线完成、未接入聊天，下一步为 M2.6-8** |
+| 当前第一优先 | **M2-6 真机验收已完成；M2.5 与 M2.6-1～8 离线完成（M2.6-8 未提交、未部署）；下一步仅为 owner 批准的部署检查点：M2.5 图片与工具真机验收；M3 未开始，不自动进入** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -106,6 +106,8 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 ### M2.6 — 工具调用 v1（四个安全模块）
 
+**离线完成，待 owner 批准部署与真机验收；M2.6-8 当前未提交，运行实例仍为 130aed9，M3 未开始。**
+
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
 | M2.6-1 | Spike：yyapi `tools`/`tool_calls`/多工具调用 | M0-3、M1-5 | 10 次 ≥9 次返回合法 `tool_calls`；多工具可用；不支持则定 JSON action 降级 | `[x]` 2026-12-03：真实 yyapi 10/10 单工具合法；多工具 2/2 合法；tool 结果回传后得到最终文本；共 12 次请求、无错误。详见 `docs/spikes/M2.6-1_tool_calls_spike.md`。仅 API spike，生产工具循环未实现。 |
@@ -115,7 +117,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.6-5 | 模块 B：检索 `search_memory` / `search_knowledge` | M2.6-2、M1-4 | 结果带来源/时间；空结果兜底 | `[x]` 2026-12-13：新增 `src/core/retrieval.py`、两个 owner-only 检索工具及 20 项离线测试；全量 707 passed、2 skipped；compileall、diff check 通过。只读检索，未接入聊天。 |
 | M2.6-6 | 模块 C：链接总结 `summarize_url` + `providers/web.py` | M2.6-2、M0-3 | 只允许 http/https；禁内网；3 重定向/2MB/10s；正文提取；失败兜底 | `[x]` 2026-12-17：新增安全 `WebFetcher`、`WebSummarizer`、owner-only `summarize_url` 工具及 46 项离线测试；逐跳固定 DNS/SSRF 校验、3 次重定向、2MB/10s 限制、HTML 正文提取、提示注入隔离和 dry-run 均通过；全量 753 passed、2 skipped；compileall 通过。未接入聊天或 bot。 |
 | M2.6-7 | 模块 D：新闻筛选 `get_news` | M2.6-2、M2-1、M2-3 | 按主题/时间只读筛选 `news_items`；最多 3–4 条带链接；无新闻时固定提示使用 /news、不自动抓取 | `[x]` 2026-12-17：新增 `src/core/news_query.py`、`src/tools/get_news.py` 和两份测试文件，共 43 项离线测试；覆盖主题多词/LIKE 转义、UTC 闭区间、排序/限额、非法行过滤、来源/上海时间/截断、owner gate 和 dry-run 零写入；全量 796 passed、2 skipped；compileall、diff check 通过。未接入聊天/bot；已提交为 `c8b69fa`。 |
-| M2.6-8 | 工具动作进入 `daily_events` / 回顾 + 安全测试/demo | M2.6-3..7、M2-7 | 注入/SSRF/超时/循环上限测试通过；demo 通过 | `[ ]` |
+| M2.6-8 | 工具动作进入 `daily_events` / 回顾 + 安全测试/demo | M2.6-3..7、M2-7 | 注入/SSRF/超时/循环上限测试通过；demo 通过 | `[x]` 2026-12-17：owner 文字私聊接入六工具，4 类成功动作进入 daily_events/回顾，注入/SSRF/超时/循环上限安全测试与 `scripts/demo_tools.py` 离线 demo 完成；新增 63 项测试（四份新增文件 48 项、原 loop/bot 测试追加 15 项）；全量 859 passed、2 skipped；新增文件定向 48 passed；compileall、demo（退出码 0）、diff check 通过。未提交、未部署。 |
 
 ### M3 — 记忆 v2
 
@@ -152,7 +154,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 | 阻塞/风险 | 影响 | 当前应对 | 需要谁 |
 |---|---|---|---|
-| M2.6-4 已在隔离分支完成；最终聊天接入仍未实现 | 工具暂未接入 ConversationService/bot；隔离迁移未部署到运行库 | 由后续任务安排聊天接入；保留当前 QQ 验收实例 | AI |
+| M2.6-1～8 已离线完成，未部署/真机验收 | 开发分支已接 owner 纯文字工具路径；运行实例仍 130aed9 | 等 owner 批准部署检查点，验证 M2.5 图片与工具；不迁移正式库、不自动开始 M3 | owner |
 | 正式库尚无完整 10 问样本 | 不能把正式库分数等同完整样本库验收 | 受控样本库已验收；正式库只读评测、尊重清空边界，两种结果分开记录 | owner/AI |
 | 真机环境未常驻 | 无法复验召回/启动 | 启动 NapCat + bot；记录时间与结果 | owner |
 | LLM 上游 503（2026-11-25：`No available accounts`） | 对话失败，成功消息计数真机验证暂被阻断 | 保留 `LLMError` 兜底；上游恢复后再验证；未经 owner 指示不更换模型或 key | owner/上游 |

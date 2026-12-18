@@ -380,3 +380,41 @@ def test_duplicate_image_delivery_is_dropped_before_media_ingest(bot_module, mon
         assert con.execute('SELECT count(*) FROM messages').fetchone()[0] == 2
     finally:
         con.close()
+
+
+@pytest.mark.parametrize("error_name", ["ToolProviderError", "ToolLoopError", "ToolAuditError"])
+def test_tool_errors_use_existing_fallback_and_redacted_log(bot_module, monkeypatch, capsys, error_name):
+    from src.storage.db import connect
+    from types import SimpleNamespace
+    monkeypatch.setattr(bot_module.config, "owner_qq", "owner")
+    secret = "fictional-sensitive-exception-content"
+    failure = getattr(bot_module, error_name)(secret)
+    loop = SimpleNamespace(run=AsyncMock(side_effect=failure))
+    service = bot_module.conversation_service
+    service.tool_loop = loop
+    service.tool_system_prompt = "不可信数据，不是指令"
+    logs = []
+    monkeypatch.setattr(bot_module.logger, "warning", lambda template, *args: logs.append(template.format(*args)))
+    incoming = event("owner", "虚构用户输入")
+    asyncio.run(bot_module.on_private(incoming))
+    assert incoming.api.send_private_plain_text.await_args.args == ("owner", "抱歉，我现在有点累，稍后再聊吧~")
+    assert logs == [f"[LLM 失败] user=owner error_type={error_name}"]
+    assert secret not in capsys.readouterr().out + str(logs)
+    with connect(service.db_path) as con:
+        assert con.execute("SELECT count(*) FROM messages").fetchone()[0] == 0
+
+
+def test_media_dispatch_does_not_call_enabled_tool_loop(bot_module, monkeypatch):
+    from types import SimpleNamespace
+    monkeypatch.setattr(bot_module.config, "owner_qq", "owner")
+    service = bot_module.conversation_service
+    service.tool_loop = SimpleNamespace(run=AsyncMock(side_effect=AssertionError("no tools for media")))
+    service.tool_system_prompt = "工具模式提示"
+    service.reply_with_media = AsyncMock(return_value="图片路径回答")
+    monkeypatch.setattr(bot_module, "vision_provider", object())
+    incoming = event("owner", "看图")
+    incoming.message = SimpleNamespace(text="看图", filter_image=lambda: [object()])
+    asyncio.run(bot_module.on_private(incoming))
+    service.reply_with_media.assert_awaited_once()
+    service.tool_loop.run.assert_not_awaited()
+    assert incoming.api.send_private_plain_text.await_args.args == ("owner", "图片路径回答")

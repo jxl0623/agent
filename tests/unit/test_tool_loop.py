@@ -372,3 +372,92 @@ def test_start_failure_prevents_handler_execution(tmp_path):
     with pytest.raises(RuntimeError):
         run_loop(loop)
     assert called == []
+
+
+def test_event_recorder_receives_validated_arguments_after_success_audit(tmp_path):
+    seen = []
+    path = make_db(tmp_path)
+    provider = FakeProvider([
+        ToolCompletion(None, (ToolCall("one", "demo", '{"value":7}'),)),
+        ToolCompletion("最终回答", ()),
+    ])
+
+    def record(audit_id, name, arguments, result, ctx):
+        with connect(path) as con:
+            row = con.execute("SELECT id,status,result FROM tool_calls").fetchone()
+        assert tuple(row) == (audit_id, "success", "value=7")
+        seen.append((audit_id, name, arguments, result, ctx))
+
+    loop = ToolLoop(registry_for(returning_handler), provider, ToolAuditStore(path),
+                    clock=lambda: NOW, event_recorder=record)
+    from dataclasses import replace
+    assert run_loop(loop, ctx=replace(context(), now=NOW.replace(year=2025))) == "最终回答"
+    assert len(seen) == 1
+    audit_id, name, arguments, result, ctx = seen[0]
+    assert audit_id == 1 and name == "demo"
+    assert isinstance(arguments, Args) and arguments.value == 7
+    assert result == "value=7" and ctx == context()
+
+
+@pytest.mark.parametrize("case", ["invalid_args", "denied", "unknown", "disabled", "error",
+                                 "invalid_tool_result", "limit", "provider"])
+def test_event_recorder_not_called_on_unsuccessful_paths(tmp_path, case):
+    from unittest.mock import Mock
+    recorder = Mock()
+
+    async def handler(ctx, args):
+        if case == "error":
+            raise RuntimeError("fictional-sensitive-content")
+        if case == "invalid_tool_result":
+            return ToolResult("")
+        return ToolResult("ok")
+
+    call = ToolCall("one", "missing" if case == "unknown" else "demo",
+                    '{"value":"7"}' if case == "invalid_args" else '{"value":7}')
+    completions = [ToolCompletion(None, (call,)), ToolCompletion("最终回答", ())]
+    if case == "provider":
+        completions = [ToolProviderError("RuntimeError")]
+    loop = ToolLoop(registry_for(handler, enabled=case != "disabled"), FakeProvider(completions),
+                    ToolAuditStore(make_db(tmp_path)), max_rounds=1 if case == "limit" else 5,
+                    event_recorder=recorder)
+    if case == "provider":
+        with pytest.raises(ToolProviderError):
+            run_loop(loop)
+    else:
+        assert run_loop(loop, ctx=context(owner=case != "denied")) == (
+            "工具调用次数太多，我先停一下。" if case == "limit" else "最终回答"
+        )
+    recorder.assert_not_called()
+
+
+def test_event_recorder_exception_does_not_change_success_result(tmp_path, monkeypatch):
+    from src.core import tool_loop as module
+    logs = []
+    monkeypatch.setattr(module.logger, "warning", lambda template, *args: logs.append(template.format(*args)))
+
+    def fail(*args):
+        raise RuntimeError("fictional-sensitive-arguments")
+
+    provider = FakeProvider([ToolCompletion(None, (ToolCall("one", "demo", '{"value":7}'),)),
+                             ToolCompletion("最终回答", ())])
+    loop = ToolLoop(registry_for(returning_handler), provider, ToolAuditStore(make_db(tmp_path)), event_recorder=fail)
+    assert run_loop(loop) == "最终回答"
+    assert provider.calls[1][0][-1]["content"] == "value=7"
+    assert audit_rows(loop.audit.db_path)[0][3] == "success"
+    assert logs == ["[工具事件失败] error_type=RuntimeError"]
+
+
+def test_event_recorder_not_called_if_success_audit_fails(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from src.core.tool_audit import ToolAuditError
+    recorder = Mock()
+    provider = FakeProvider([ToolCompletion(None, (ToolCall("one", "demo", '{"value":7}'),))])
+    loop = ToolLoop(registry_for(returning_handler), provider, ToolAuditStore(make_db(tmp_path)), event_recorder=recorder)
+
+    def fail(*args, **kwargs):
+        raise ToolAuditError("storage_error")
+
+    monkeypatch.setattr(loop.audit, "finish", fail)
+    with pytest.raises(ToolAuditError):
+        run_loop(loop)
+    recorder.assert_not_called()
