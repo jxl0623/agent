@@ -8,7 +8,7 @@
 | 版本 | v2.0 |
 | 更新 | 2026-12-17 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 真机验收已完成；M2.5 与 M2.6-1～8 离线完成（M2.6-8 未提交、未部署）；下一步仅为 owner 批准的部署检查点：M2.5 图片与工具真机验收；M3 未开始，不自动进入** |
+| 当前第一优先 | **M2-6 真机验收已完成；M2.5 与 M2.6-1～8 离线完成（M2.6-8 已提交 `e970bb2`、未部署）；下一步仅为 owner 批准的部署检查点：M2.5 图片与工具真机验收；M3 未开始，不自动进入** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -106,7 +106,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 ### M2.6 — 工具调用 v1（四个安全模块）
 
-**离线完成，待 owner 批准部署与真机验收；M2.6-8 当前未提交，运行实例仍为 130aed9，M3 未开始。**
+**离线完成，待 owner 批准部署与真机验收；M2.6-8 已提交 `e970bb2`，运行实例仍为 130aed9，M3 未开始。**
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -117,7 +117,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.6-5 | 模块 B：检索 `search_memory` / `search_knowledge` | M2.6-2、M1-4 | 结果带来源/时间；空结果兜底 | `[x]` 2026-12-13：新增 `src/core/retrieval.py`、两个 owner-only 检索工具及 20 项离线测试；全量 707 passed、2 skipped；compileall、diff check 通过。只读检索，未接入聊天。 |
 | M2.6-6 | 模块 C：链接总结 `summarize_url` + `providers/web.py` | M2.6-2、M0-3 | 只允许 http/https；禁内网；3 重定向/2MB/10s；正文提取；失败兜底 | `[x]` 2026-12-17：新增安全 `WebFetcher`、`WebSummarizer`、owner-only `summarize_url` 工具及 46 项离线测试；逐跳固定 DNS/SSRF 校验、3 次重定向、2MB/10s 限制、HTML 正文提取、提示注入隔离和 dry-run 均通过；全量 753 passed、2 skipped；compileall 通过。未接入聊天或 bot。 |
 | M2.6-7 | 模块 D：新闻筛选 `get_news` | M2.6-2、M2-1、M2-3 | 按主题/时间只读筛选 `news_items`；最多 3–4 条带链接；无新闻时固定提示使用 /news、不自动抓取 | `[x]` 2026-12-17：新增 `src/core/news_query.py`、`src/tools/get_news.py` 和两份测试文件，共 43 项离线测试；覆盖主题多词/LIKE 转义、UTC 闭区间、排序/限额、非法行过滤、来源/上海时间/截断、owner gate 和 dry-run 零写入；全量 796 passed、2 skipped；compileall、diff check 通过。未接入聊天/bot；已提交为 `c8b69fa`。 |
-| M2.6-8 | 工具动作进入 `daily_events` / 回顾 + 安全测试/demo | M2.6-3..7、M2-7 | 注入/SSRF/超时/循环上限测试通过；demo 通过 | `[x]` 2026-12-17：owner 文字私聊接入六工具，4 类成功动作进入 daily_events/回顾，注入/SSRF/超时/循环上限安全测试与 `scripts/demo_tools.py` 离线 demo 完成；新增 63 项测试（四份新增文件 48 项、原 loop/bot 测试追加 15 项）；全量 859 passed、2 skipped；新增文件定向 48 passed；compileall、demo（退出码 0）、diff check 通过。未提交、未部署。 |
+| M2.6-8 | 工具动作进入 `daily_events` / 回顾 + 安全测试/demo | M2.6-3..7、M2-7 | 注入/SSRF/超时/循环上限测试通过；demo 通过 | `[x]` 2026-12-17：owner 文字私聊接入六工具，4 类成功动作进入 daily_events/回顾，注入/SSRF/超时/循环上限安全测试与 `scripts/demo_tools.py` 离线 demo 完成；新增 63 项测试（四份新增文件 48 项、原 loop/bot 测试追加 15 项）；全量 859 passed、2 skipped；新增文件定向 48 passed；compileall、demo（退出码 0）、diff check 通过。已提交为 `e970bb2`，未部署。 |
 
 ### M3 — 记忆 v2
 
