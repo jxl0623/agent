@@ -6,9 +6,9 @@
 | 项 | 值 |
 |---|---|
 | 版本 | v2.0 |
-| 更新 | 2026-12-17 |
+| 更新 | 2026-12-19 |
 | 当前里程碑 | **M2 进行中（M1 已完成）** |
-| 当前第一优先 | **M2-6 真机验收已完成；M2.5 与 M2.6-1～8 离线完成（M2.6-8 已提交 `e970bb2`、未部署）；下一步仅为 owner 批准的部署检查点：M2.5 图片与工具真机验收；M3 未开始，不自动进入** |
+| 当前第一优先 | **2026-12-19 已部署到运行实例并完成真机验收（M2.5 图片、M2.6 工具、正式库 schema v8）；M3 记忆 v2 未开始，需 owner 明确批准后才进入** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -25,7 +25,7 @@
 
 ## 0. 当前里程碑目标
 
-**M1 已完成；owner 已明确授权进入 M2，一次只做一个任务。** M1-12 入站消息幂等已完成；M1-6/7 的 10 问关键词证据召回验收已完成（受控样本库 10/10，正式库只读快照 1/10；正式库缺完整样本且受 `/clear` 边界约束，两者分别报告，不代表 LLM 最终回答准确率）。M1-8 owner-only `/status` 已通过真机验证；M1-9 `daily_metrics` 离线验收通过，真机已观察到命令计数为 1，成功对话后的消息计数待验证（2026-11-25 普通消息遇到上游 503 并触发兜底）；M1-10 清理死代码与文档指针已完成；M1-11 已获 owner 批准并提交为 `2101d0c`（未推送）。M2-1 新闻源适配器、M2-2 新闻规范化与去重、M2-3 新闻排序与中文摘要、M2-4 outbox、M2-5 调度器已完成；M2-1～M2-5 已提交为 `870058e`（未推送）；M2-6 代码和离线验收完成；2026-12-05、2026-12-06 连续两个早上真实 QQ 自动早报成功（各 3 条中文带链接、outbox sent、无兜底、无手动 `/news`），M2-6 已完成。owner 于 2026-11-27 要求验收期间继续开发；运行实例固定在 `130aed9`，M2-7～M2-12 在 `codex/m2-7-events` / `D:\agent\temp\m2-7-events` 隔离实现，仅用临时库测试，不由 Codex 部署或重启现有实例；是否重启由 owner 决定；2026-11-28 本分支复跑 462 passed。2026-11-28 手动 `/news` 与 2026-11-29 单日自动早报只保留为历史观察，不计入验收；M2-6 已于 2026-12-05/06 连续两天完成。
+**M1 已完成；owner 已明确授权进入 M2，一次只做一个任务。** M1-12 入站消息幂等已完成；M1-6/7 的 10 问关键词证据召回验收已完成（受控样本库 10/10，正式库只读快照 1/10；正式库缺完整样本且受 `/clear` 边界约束，两者分别报告，不代表 LLM 最终回答准确率）。M1-8 owner-only `/status` 已通过真机验证；M1-9 `daily_metrics` 离线验收通过，真机已观察到命令计数为 1，成功对话后的消息计数待验证（2026-11-25 普通消息遇到上游 503 并触发兜底）；M1-10 清理死代码与文档指针已完成；M1-11 已获 owner 批准并提交为 `2101d0c`（未推送）。M2-1 新闻源适配器、M2-2 新闻规范化与去重、M2-3 新闻排序与中文摘要、M2-4 outbox、M2-5 调度器已完成；M2-1～M2-5 已提交为 `870058e`（未推送）；M2-6 代码和离线验收完成；2026-12-05、2026-12-06 连续两个早上真实 QQ 自动早报成功（各 3 条中文带链接、outbox sent、无兜底、无手动 `/news`），M2-6 已完成。owner 于 2026-11-27 要求验收期间继续开发；2026-12-19 owner 明确批准部署检查点后，运行实例已从 `130aed9` 部署新代码（到 `beb3380`），正式库升级 v8 并完成真机验收；M3 未开始，后续变更仍需 owner 批准。2026-11-28 手动 `/news` 与 2026-11-29 单日自动早报只保留为历史观察，不计入验收；M2-6 已于 2026-12-05/06 连续两天完成。
 
 ---
 
@@ -57,7 +57,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 ### M2 — 早报 + 睡前回顾/日记
 
 > 主动消息/安静时段/上限/outbox 的硬规则见 HANDOFF §4；本表只写任务和验收。
-> 本表 `[x]` 表示任务在 `codex/m2-7-events` 隔离分支完成并通过离线测试，不代表已合并或已部署到运行实例；M2-6 已完成连续两天真实 QQ 验证。
+> 本表 `[x]` 表示任务完成并通过测试；M2.5/M2.6 及 M2-7～M2-12 已于 2026-12-19 部署到运行实例（见 HANDOFF 部署与真机验收记录）；M2-6 已完成连续两天真实 QQ 验证，M3 未开始。
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -67,11 +67,11 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2-4 | `outbox`：表/迁移（status、attempts）、enqueue/flush、kind-specific 幂等键、社交额度/间隔、提醒例外 | M0-1、M1-3 | 社交类重复 flush 只发一次；不同 `reminder_id` 同日可发且不受 90 分钟间隔；安静时段社交不发、提醒发（关闭时顺延 08:00）；`sent` 才计额度；`missed/skipped/cancelled` 不重发；job_runs 与 outbox 状态分离；单测通过 | `[x]` 2026-11-25（新增 56 项；全量 206 passed；临时库 v1/v2→v3、备份/回滚及本地 HTTP 发送验证通过；尚未接入 QQ） |
 | M2-5 | `scheduler`：APScheduler `AsyncIOScheduler` 在 `on_startup` 启动；窗口/jitter；可注入时钟 | M0-1、M2-4 | 测试 job 按计划触发；import 时不启动；窗口边界测试通过 | `[x]` 2026-11-26（新增 31 项；全量 237 passed；真实 APScheduler 触发、窗口/jitter、job_runs 幂等/取消及离线 BotClient 生命周期通过；尚无业务 job） |
 | M2-6 | 早报 job + `/news` + `/simulate morning` + dry-run | M2-3、M2-4、M2-5 | 连续 2 天 3–4 条中文带链接；同一 `run_date` 重复触发只发一次；失败兜底；dry-run 不发 QQ | `[x]` 2026-12-06：2026-12-05 09:10:49 与 2026-12-06 08:04:55 两次自动早报均 `job_runs success`、outbox `sent`、attempts=1、各 3 条中文带链接、无兜底；两天命令计数均为 1（仅 `/status`），无手动 `/news`。连续两天真实 QQ 验收完成。 |
-| M2-7 | `daily_events` 汇总：消息、知识、新闻、备忘、媒体；migration 加 `ts/dedupe_key` + `UNIQUE(user_id,dedupe_key)`；`knowledge_notes` 加 `source_type/source_id` | M1-12、M2-1 | `record_event(occurred_at)` 写 UTC `ts` + 本地 `date`；重复 event 只 1 行；当天可查；知识来源可追溯；测试通过 | `[x]` 2026-11-27：隔离分支实现，新增 23 项、全量 284 passed；v1/v2/v3→v4、备份/回滚/并发幂等通过。消息与成功发送新闻自动记事件；知识/备忘/媒体复用记录接口，未新增业务入口；未部署正式实例 |
-| M2-8 | 睡前回顾 job：22:00–23:30 汇总日事件 → outbox | M2-7、M2-4 | 引用 ≥2 条真实事件；问 1–2 个问题；不编造；owner-only | `[x]` 2026-11-27：隔离实现，新增 32 项、全量 316 passed；模型只选 owner 当日事件 ID，正文引用 2–3 条原始记录并固定提 1–2 个问题；少于 2 条有效事件不调用模型/不发送；窗口、跨日、来源校验、失败重试、dry-run 零写库及共享 outbox 轮询通过。仅本地协议验证，未部署/未验收真实 LLM 与 QQ |
-| M2-9 | 日记 + 日总结 job：第一人称 200–400 字；`daily_summaries` + `diaries` 加 `UNIQUE(user_id,date)` + `source_event_ids` | M2-8 | 字数/第一人称/事件依据测试；`source_event_ids` 非空且指向当天 events；重复运行不产生第二行；无事件不写虚构 | `[x]` 2026-11-28：隔离实现，新增 45 项、全量 361 passed；23:30 内部生成，AI 第一人称/200–400 非空白字符/同日 owner 来源 ID 与逐字引文校验；两表同事务、默认保留首次、显式 regenerate、dry-run 零写库、无事件不生成；临时库 v1–v4→v5/备份/重复历史报错回滚通过。未部署，真实模型叙事事实一致性仍待抽检；未实现自动开机补偿与查看命令 |
-| M2-10 | 轻量数字生活：每日阅读笔记/兴趣选择 v0 | M2-1 | 每天 1 条笔记；进入日记；可配置关闭 | `[x]` 2026-11-28：隔离实现，新增 46 项、全量 407 passed；21:00 从既有 RSS/Atom 提要选一条与兴趣相关材料，知识笔记/来源快照/reading 事件/兴趣时间同事务；每日幂等且不覆盖早报字段；日记与日总结必须引用当日 reading 事件；READING_ENABLED=false 关闭且无 I/O；dry-run 零写库。仅本地协议验证，未部署；无合格材料不伪造日笔记、全源失败抛错；真实模型事实一致性待抽检 |
-| M2-11 | 梦 job：从当天事件碎片重组；`dreams` 加 `UNIQUE(user_id,date)` + `source_event_ids`；`/dream` 查看 | M2-9 | 源自当天事件；`source_event_ids` 可追溯；重复运行不产生第二行；`/dream` owner-only；不编造真实经历 | `[x]` 2026-11-28：隔离实现，新增 53 项、全量 460 passed；23:45 内部虚构重组，owner 当日非未来事件 ID/逐字引文校验，落库前复核来源；每日唯一/并发保留首次、dry-run 零写库、无事件不生成；006 迁移临时库 v1–v5→v6/备份/重复历史报错回滚；owner 私聊 `/dream [YYYY-MM-DD]` 只读查看，命令幂等且不进聊天。未部署、未验收真实 LLM/QQ；自由叙事事实边界仍待抽检，无自动开机补偿 |
+| M2-7 | `daily_events` 汇总：消息、知识、新闻、备忘、媒体；migration 加 `ts/dedupe_key` + `UNIQUE(user_id,dedupe_key)`；`knowledge_notes` 加 `source_type/source_id` | M1-12、M2-1 | `record_event(occurred_at)` 写 UTC `ts` + 本地 `date`；重复 event 只 1 行；当天可查；知识来源可追溯；测试通过 | `[x]` 2026-11-27：隔离分支实现，新增 23 项、全量 284 passed；v1/v2/v3→v4、备份/回滚/并发幂等通过。消息与成功发送新闻自动记事件；知识/备忘/媒体复用记录接口，未新增业务入口；2026-12-19 已部署运行实例；真实定时触发待观察 |
+| M2-8 | 睡前回顾 job：22:00–23:30 汇总日事件 → outbox | M2-7、M2-4 | 引用 ≥2 条真实事件；问 1–2 个问题；不编造；owner-only | `[x]` 2026-11-27：隔离实现，新增 32 项、全量 316 passed；模型只选 owner 当日事件 ID，正文引用 2–3 条原始记录并固定提 1–2 个问题；少于 2 条有效事件不调用模型/不发送；窗口、跨日、来源校验、失败重试、dry-run 零写库及共享 outbox 轮询通过。仅本地协议验证；2026-12-19 已部署运行实例，真实 LLM/QQ 定时触发待观察 |
+| M2-9 | 日记 + 日总结 job：第一人称 200–400 字；`daily_summaries` + `diaries` 加 `UNIQUE(user_id,date)` + `source_event_ids` | M2-8 | 字数/第一人称/事件依据测试；`source_event_ids` 非空且指向当天 events；重复运行不产生第二行；无事件不写虚构 | `[x]` 2026-11-28：隔离实现，新增 45 项、全量 361 passed；23:30 内部生成，AI 第一人称/200–400 非空白字符/同日 owner 来源 ID 与逐字引文校验；两表同事务、默认保留首次、显式 regenerate、dry-run 零写库、无事件不生成；临时库 v1–v4→v5/备份/重复历史报错回滚通过。2026-12-19 已部署运行实例；真实模型叙事事实一致性仍待抽检（定时触发待观察）；未实现自动开机补偿与查看命令 |
+| M2-10 | 轻量数字生活：每日阅读笔记/兴趣选择 v0 | M2-1 | 每天 1 条笔记；进入日记；可配置关闭 | `[x]` 2026-11-28：隔离实现，新增 46 项、全量 407 passed；21:00 从既有 RSS/Atom 提要选一条与兴趣相关材料，知识笔记/来源快照/reading 事件/兴趣时间同事务；每日幂等且不覆盖早报字段；日记与日总结必须引用当日 reading 事件；READING_ENABLED=false 关闭且无 I/O；dry-run 零写库。仅本地协议验证；2026-12-19 已部署运行实例；无合格材料不伪造日笔记、全源失败抛错；真实模型事实一致性待抽检（定时触发待观察） |
+| M2-11 | 梦 job：从当天事件碎片重组；`dreams` 加 `UNIQUE(user_id,date)` + `source_event_ids`；`/dream` 查看 | M2-9 | 源自当天事件；`source_event_ids` 可追溯；重复运行不产生第二行；`/dream` owner-only；不编造真实经历 | `[x]` 2026-11-28：隔离实现，新增 53 项、全量 460 passed；23:45 内部虚构重组，owner 当日非未来事件 ID/逐字引文校验，落库前复核来源；每日唯一/并发保留首次、dry-run 零写库、无事件不生成；006 迁移临时库 v1–v5→v6/备份/重复历史报错回滚；owner 私聊 `/dream [YYYY-MM-DD]` 只读查看，命令幂等且不进聊天。2026-12-19 已部署运行实例；真实 LLM/QQ 定时触发未验收；自由叙事事实边界仍待抽检，无自动开机补偿 |
 | M2-12 | 手动触发 / dry-run / fake clock 统一能力 | M2-5 | 所有 job 支持 `now`/`dry_run`；测试不等待真实时间；dry-run 不发 QQ | `[x]` 2026-11-28：核对早报/睡前回顾/阅读/日记/梦均接收 `now`/`dry_run`，统一经 `SchedulerService.run_job`；修复早报/睡前回顾调度包装丢弃注入时钟的问题；新增 2 项真实 APScheduler 入口 fake clock 测试。相关直接 job 测试均不等待业务时间，dry-run 不发送 QQ；全量 462 passed（2026-11-28 本分支复跑）。未增加其他聊天触发命令；QQ 真实验收仍按 M2-6 单独完成 |
 
 **M2-4 验收矩阵（必须覆盖）**
@@ -100,13 +100,13 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.5-2 | `media` 存储逻辑：migration 改 `UNIQUE(user_id,hash)`；新增 `message_media` 关联表；本地文件/保留/清理 | M1-12 | 同用户 hash 去重、不同用户不冲突；同图多消息有 links；清理不删有引用的元数据；原图存 `data/media/`；不提交仓库；测试通过 | `[x]` 2026-11-29：v1–v6→v7 迁移、迁移前备份、失败回滚、重复迁移、旧 `media` 行保留及 `message_media` backfill 已验证；同图多消息关联、用户隔离、并发、FTS、过期仅删原图并保留元数据/links、失败回滚均已验证；媒体定向 25 passed、1 skipped，全量 487 passed、1 skipped（Windows symlink 权限跳过） |
 | M2.5-3 | 入站图片解析 + 下载：文本+图片混合、多图上限、大小/格式限制 | M2.5-1 | ≤4 张；超限/超大小/下载失败有兜底；测试通过 | `[x]` 2026-11-30：离线实现和验证完成；独立解析/下载并存为未关联 media，file_id 使用 `event.api.get_file(file_id)`，URL 拒绝非 global IP 且最多 5 次重定向逐跳校验，本地路径必须命中显式 `allowed_local_roots`；不写 messages、不接聊天路径。`link_message` 正常/幂等/position 冲突/用户隔离测试通过；全量 514 passed、2 skipped。真实 QQ 收图及 URL 环境验证留待 M2.5-5。 |
 | M2.5-4 | `providers/vision.py`：caption + OCR/要点 JSON | M2.5-1 | JSON schema 通过；超时/失败降级；记录延迟/成本 | `[x]` 2026-11-30：新增 `VisionProvider.describe(image, mime, prompt)`；OpenAI 兼容 data URL；严格 Pydantic schema（中文 caption 1–500 字、1–5 条要点、OCR 可空）；解析/schema 失败仅修复重试 1 次，超时/API/非法输出统一 `VisionError`；记录总延迟和可用 token 用量；18 项离线 mock 测试、全量 532 passed/2 skipped、compileall 通过。未调用真实 yyapi，未接聊天或 MediaStore。
-| M2.5-5 | 视觉理解接入聊天：结合上下文回复，不机械描述 | M2.5-2、M2.5-3、M2.5-4、M1-5 | 回复结合图片内容；单图失败降级且不影响其他图片/文字；LLM 成功后关联媒体；caption/OCR 仅补写空字段。真机先确认 NapCat 的 `file`/`get_file` 是否给本地路径；只有 URL 时，再由 owner 决定显式使用代理 `127.0.0.1:7890` 或保留降级，不放宽默认公网 IP 校验 | `[x]` 2026-12-01：隔离分支聊天接入及离线验证完成；原始文字/图片占位写入 user turn，视觉结果仅进临时 LLM 上下文与 media 空字段；成功 add_turn 后 link。全量 550 passed、2 skipped，compileall 通过。已于 `ed8fb3e` 提交，未部署；真实 QQ、image file_id 和 Clash/TUN URL 验收待 owner。 |
+| M2.5-5 | 视觉理解接入聊天：结合上下文回复，不机械描述 | M2.5-2、M2.5-3、M2.5-4、M1-5 | 回复结合图片内容；单图失败降级且不影响其他图片/文字；LLM 成功后关联媒体；caption/OCR 仅补写空字段。真机先确认 NapCat 的 `file`/`get_file` 是否给本地路径；只有 URL 时，再由 owner 决定显式使用代理 `127.0.0.1:7890` 或保留降级，不放宽默认公网 IP 校验 | `[x]` 2026-12-01：隔离分支聊天接入及离线验证完成；原始文字/图片占位写入 user turn，视觉结果仅进临时 LLM 上下文与 media 空字段；成功 add_turn 后 link。全量 550 passed、2 skipped，compileall 通过。已于 `ed8fb3e` 提交；2026-12-19 已部署并完成真机图片理解验收（本地路径；URL/Clash TUN 场景待验收）。 |
 | M2.5-6 | 图片事件：每个 `message_media` link 写 `daily_event`（`dedupe_key=media:{media_id}:message:{message_id}`）；进入回顾/日记 | M2.5-5、M2-7 | 同图多消息事件不重复；回顾/日记 `source_event_ids` 能追到 media；可检索；不虚构 | `[x]` 2026-12-01：`MediaStore.link_message` 在同一事务写 link 与图片事件；按 caption→OCR→`[图片]` 生成 provenance，UTC 时间及上海日期正确；重复 link 可补写缺失事件，同 message 多 position 幂等；7 项新增离线测试，全量 557 passed、2 skipped，compileall 通过。已于 `ada0f3e` 提交；真实 QQ/URL 验收待 owner。 |
 | M2.5-7 | 隐私 / 成本 / 测试：每日上限、降采样、缓存、脱敏 | M2.5-5 | 每日图片上限；原图不入仓库；公开 demo 脱敏；测试通过 | `[x]` 2026-12-02：新增 `MEDIA_DAILY_LIMIT`（默认 20，按用户上海日期统计新建 media 行）；`max_images` 按剩余额度截断，超额不下载/存储/视觉，保留文字并在临时上下文说明。重复 hash 复用 caption/OCR；Pillow 13.0.0 将视觉副本限制为最长边 1568 px、RGB/JPEG，透明处白底，失败回退原图；原图仍存 `data/media/` 且忽略规则未变。新增 20 项离线测试；全量 577 passed、2 skipped，compileall 通过。随本次提交；真实 QQ/URL 验收仍待 owner。
 
 ### M2.6 — 工具调用 v1（四个安全模块）
 
-**离线完成，待 owner 批准部署与真机验收；M2.6-8 已提交 `e970bb2`，运行实例仍为 130aed9，M3 未开始。**
+**2026-12-19 已部署到运行实例 `D:\agent`（代码到 `beb3380`；正式库 schema v8）并完成真机验收；回滚点 `backup/pre-m2.7-deploy-130aed9`（`130aed9`）+ `data/agent.db.pre-v8-deploy-20261218-231844.bak`；M3 未开始。**
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -117,7 +117,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M2.6-5 | 模块 B：检索 `search_memory` / `search_knowledge` | M2.6-2、M1-4 | 结果带来源/时间；空结果兜底 | `[x]` 2026-12-13：新增 `src/core/retrieval.py`、两个 owner-only 检索工具及 20 项离线测试；全量 707 passed、2 skipped；compileall、diff check 通过。只读检索，未接入聊天。 |
 | M2.6-6 | 模块 C：链接总结 `summarize_url` + `providers/web.py` | M2.6-2、M0-3 | 只允许 http/https；禁内网；3 重定向/2MB/10s；正文提取；失败兜底 | `[x]` 2026-12-17：新增安全 `WebFetcher`、`WebSummarizer`、owner-only `summarize_url` 工具及 46 项离线测试；逐跳固定 DNS/SSRF 校验、3 次重定向、2MB/10s 限制、HTML 正文提取、提示注入隔离和 dry-run 均通过；全量 753 passed、2 skipped；compileall 通过。未接入聊天或 bot。 |
 | M2.6-7 | 模块 D：新闻筛选 `get_news` | M2.6-2、M2-1、M2-3 | 按主题/时间只读筛选 `news_items`；最多 3–4 条带链接；无新闻时固定提示使用 /news、不自动抓取 | `[x]` 2026-12-17：新增 `src/core/news_query.py`、`src/tools/get_news.py` 和两份测试文件，共 43 项离线测试；覆盖主题多词/LIKE 转义、UTC 闭区间、排序/限额、非法行过滤、来源/上海时间/截断、owner gate 和 dry-run 零写入；全量 796 passed、2 skipped；compileall、diff check 通过。未接入聊天/bot；已提交为 `c8b69fa`。 |
-| M2.6-8 | 工具动作进入 `daily_events` / 回顾 + 安全测试/demo | M2.6-3..7、M2-7 | 注入/SSRF/超时/循环上限测试通过；demo 通过 | `[x]` 2026-12-17：owner 文字私聊接入六工具，4 类成功动作进入 daily_events/回顾，注入/SSRF/超时/循环上限安全测试与 `scripts/demo_tools.py` 离线 demo 完成；新增 63 项测试（四份新增文件 48 项、原 loop/bot 测试追加 15 项）；全量 859 passed、2 skipped；新增文件定向 48 passed；compileall、demo（退出码 0）、diff check 通过。已提交为 `e970bb2`，未部署。 |
+| M2.6-8 | 工具动作进入 `daily_events` / 回顾 + 安全测试/demo | M2.6-3..7、M2-7 | 注入/SSRF/超时/循环上限测试通过；demo 通过 | `[x]` 2026-12-17：owner 文字私聊接入六工具，4 类成功动作进入 daily_events/回顾，注入/SSRF/超时/循环上限安全测试与 `scripts/demo_tools.py` 离线 demo 完成；新增 63 项测试（四份新增文件 48 项、原 loop/bot 测试追加 15 项）；全量 859 passed、2 skipped；新增文件定向 48 passed；compileall、demo（退出码 0）、diff check 通过。已提交为 `e970bb2`；2026-12-19 已部署到运行实例并完成真实 QQ 验收（备忘、提醒送达、链接总结、图片；`get_news` 因正式库无近期新闻返回固定提示后由模型用 `summarize_url` 查官网，`search_*` 与图片 URL 路径未真机验）。 |
 
 ### M3 — 记忆 v2
 
@@ -154,7 +154,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 | 阻塞/风险 | 影响 | 当前应对 | 需要谁 |
 |---|---|---|---|
-| M2.6-1～8 已离线完成，未部署/真机验收 | 开发分支已接 owner 纯文字工具路径；运行实例仍 130aed9 | 等 owner 批准部署检查点，验证 M2.5 图片与工具；不迁移正式库、不自动开始 M3 | owner |
+| 已部署，部分真机验收未覆盖 | 运行实例已部署新代码（正式库 v8）；已真机验证备忘、提醒送达、链接总结、图片、get_news 空结果路径；search_*、get_news 成功路径、图片 URL 路径、夜间定时任务未真机验收 | 后续自然观察或按需补测；不自动开始 M3 | owner |
 | 正式库尚无完整 10 问样本 | 不能把正式库分数等同完整样本库验收 | 受控样本库已验收；正式库只读评测、尊重清空边界，两种结果分开记录 | owner/AI |
 | 真机环境未常驻 | 无法复验召回/启动 | 启动 NapCat + bot；记录时间与结果 | owner |
 | LLM 上游 503（2026-11-25：`No available accounts`） | 对话失败，成功消息计数真机验证暂被阻断 | 保留 `LLMError` 兜底；上游恢复后再验证；未经 owner 指示不更换模型或 key | owner/上游 |
@@ -163,7 +163,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | `webui_token` 与 NapCat 不一致 | WebUI 登录失败（不影响 WS） | 修正 `config.yaml` 或 NapCat `webui.json` | owner |
 | M2-6 验收被睡眠/连接器中断 | 连续两天自动投递证据不足，不能按连续在线观察 | 先确认 NapCat/QQ 连接器与机器人在线，再重新开始连续两天观察；手动 `/news` 不计入自动验收 | owner |
 | M2-6 验收已完成 | 底座问题可能晚发现；M2.5/M2.6 堆在未验收的早报链路上 | 连续两天真实自动投递已通过；单日观察/手动投递仍不作为验收 | owner/AI |
-| 隔离分支未合并/未部署 | 运行实例 `130aed9` 没有 M2-7～M2-12 能力；003–008 未应用到正式库 | 保持隔离开发；M2-6 验收完成后由 owner 决定合并、迁移和部署 | owner |
+| 2026-12-19 已部署 | 运行分支 `docs/reference-mapping` 快进到 `beb3380`；旧版本保留本地分支 `backup/pre-m2.7-deploy-130aed9`（`130aed9`）；正式库已迁移 v8 | 回滚：停 bot 后用 `data/agent.db.pre-v8-deploy-20261218-231844.bak` 覆盖正式库并删除 `-wal`/`-shm`，再 `git reset --hard backup/pre-m2.7-deploy-130aed9`；后续迁移/合并仍需 owner 批准 | owner |
 | 隔离能力仅离线验证 | 真实 LLM 内容一致性、真实 QQ 投递、正式库迁移均未验收 | 合并前逐项真机/抽检；不要把 577 passed、2 skipped 的离线测试当作真机验收 | owner/AI |
 | QQ 风控/封号 | 机器人离线 | 低频主动、安静时段、不公开账号、小号测试 | owner |
 
@@ -173,8 +173,8 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 以下现在**绝对不做**；解冻条件写在括号里。
 
-- 合并或部署 `codex/m2-7-events`、把 003–008 应用到正式库（先完成 M2-6 真机验收并由 owner 明确批准）。
-- M3 记忆 v2（先完成 M2.5/M2.6 离线实现和 M2-6 真机检查点，再由 owner 决定）。
+- 合并或部署（2026-12-19 已完成一次 owner 明确批准的部署检查点；后续合并/迁移/部署仍须逐次 owner 明确批准并先备份，见 HANDOFF 部署记录）。
+- M3 记忆 v2（M2.5/M2.6 部署与真机验收已于 2026-12-19 完成；是否开始 M3 由 owner 明确决定）。
 - 常开部署 / VPS / 30 天实验（等 owner 提供常开主机；M5-1）。
 - 独立 App、多用户、群聊 AI、语音、表情包、文件、出站图片、图像生成。
 - 工具 v2：shell、任意文件写、浏览器、代码执行（必须先有沙箱 + 审批）。
