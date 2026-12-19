@@ -8,7 +8,7 @@
 | 版本 | v2.0 |
 | 更新 | 2026-12-19 |
 | 当前里程碑 | **M3 进行中（M1、M2 已完成）** |
-| 当前第一优先 | **M3-1 本地 embeddings + sqlite-vec 已在开发分支完成；下一步 M3-2 混合检索。运行实例与正式库仍停留在已验收的 M2 / schema v8，M3 未部署** |
+| 当前第一优先 | **M3-2 混合记忆检索已在开发分支完成；下一步 M3-3 进行 50 问评测与消融。开发 schema v9，运行实例与正式库仍为 M2 / schema v8，M3 未部署** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -124,7 +124,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
 | M3-1 | 本地 embeddings + `sqlite-vec`（BGE-small-zh） | M1-3、M1-4 | 写入/检索可用；模型与依赖固定 | `[x]` 2026-12-19：本地 `BAAI/bge-small-zh-v1.5`（revision `7999e1d`，`model.safetensors` SHA-256 `354763b9…5a026`）以 CPU、CLS pooling、L2 归一化、`local_files_only=True` 运行；固定 `sqlite-vec 0.1.9`、`transformers 5.27.1`、`tokenizers 0.23.3`、`safetensors 0.8.0`、`huggingface-hub 2.8.0`；新增 migration 009、向量存储/服务、回填与离线冒烟脚本。真实模型冒烟：512 维、有限、范数约 1、相近句 0.6551 > 无关句 0.3847、临时库相似检索命中；新增 71 项测试，全量 930 passed、2 skipped。仅开发/临时库 schema v9；正式库仍 v8，未接聊天/工具、未部署；已提交为 `00f32e5`。 |
-| M3-2 | 混合检索：FTS + vector + recency/importance/relevance | M3-1、M1-4 | 接口可切换；排序可解释；核心/归档分层 | `[ ]` |
+| M3-2 | 混合检索：FTS + vector + recency/importance/relevance | M3-1、M1-4 | 接口可切换；排序可解释；核心/归档分层 | `[x]` 2026-12-19：新增只读 `HybridRetriever`，支持 fts/vector/hybrid 三模式及逐次覆盖；按 FTS/向量/30 天半衰期 recency/importance/core bonus 解释分数，`memory_items` 为 core，`messages`/`knowledge_notes` 为 archive；尊重 `/clear`、过滤 stale vector、用户/模型/来源隔离，提供常驻核心记忆读取。新增 59 项离线测试，全量 989 passed、2 skipped；无新 migration，未改 M3-1 文件，未接工具/聊天，未部署、未提交。 |
 | M3-3 | 50 问评测 + 消融 | M3-2 | recall@k/正确率；hybrid vs FTS-only 有数据；报告可复现 | `[ ]` |
 | M3-4 | 夜间 consolidation / 冲突处理 / 保留策略 | M3-2 | add/update/delete/冲突/作用域；7d/60d 保留；测试通过 | `[ ]` |
 | M3-5 | 记忆 provenance | M3-4 | 每条记忆可追溯到 message/event/news | `[ ]` |

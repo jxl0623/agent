@@ -219,7 +219,7 @@ migrate(con) -> int                        # schema_version，幂等
 检索：
 
 - **v1**：FTS5 `trigram` + 最近时间；`len(query) < 3` 用 `LIKE '%…%' ESCAPE '\'`，并转义 `%`/`_`/`\`；≥3 字用 MATCH 短语。
-- **v2**：M3-1 已完成本地 embeddings 基础设施；M3-2 再实现 FTS + vector + recency/importance/relevance 混合排序和评测。
+- **v2**：M3-1 已完成本地 embeddings，M3-2 已完成独立只读混合检索；M3-3 再做 50 问评测与消融，评测前不接聊天/工具。
 
 M3-1 embeddings 契约：
 
@@ -228,6 +228,15 @@ M3-1 embeddings 契约：
 - `VectorStore` 每次独立连接并加载 sqlite-vec；校验用户、来源类型、来源 id、模型、aware 时间与有限 512 维向量。KNN 必须按 user/model 过滤，可选按 message/knowledge/memory 过滤；distance 升序，同距按 source type/id 保证确定性，禁止跨用户泄露。
 - `EmbeddingService` 以原始文本 UTF-8 SHA-256 判断内容是否变化；相同 model/hash 跳过 provider，变化时重新嵌入并幂等 upsert。backfill 只读取 messages、knowledge_notes、memory_items，只写 embeddings 两表；dry-run 不加载模型、不写库，force 才重做未变化项。回填脚本不自动迁移目标库，要求显式 `--db` 已为最新 schema（v9），否则拒绝执行。
 - M3-1 不改变现有 `search_memory`、`search_knowledge`、工具循环或聊天路径；`conversation_clear_after` 的 `/clear` 边界由 M3-2 检索层处理，索引层不删除清空前源数据。
+
+M3-2 混合检索契约：
+
+- `HybridRetriever.search(...)` 提供 `fts`、`vector`、`hybrid` 三模式，构造默认模式可被单次调用覆盖；`HybridHit` 同时返回最终分和 FTS/vector/recency/importance/core bonus 分量及 `matched_by`，便于解释排序。`core_memories(...)` 独立读取常驻核心记忆。
+- 层次固定为 `memory_items → core`、`messages/knowledge_notes → archive`。source types 与 layers 可分别过滤并取交集；内容最多 500 字符，时间统一为 UTC aware，memory importance clamp 到 0..1，message/knowledge 默认 0.5。
+- 模式权重：FTS 为 `0.70/0/0.20/0.10`，vector 为 `0/0.70/0.20/0.10`，默认 hybrid 为 `0.35/0.45/0.10/0.10`（顺序为 FTS/vector/recency/importance）；recency 使用 30 天半衰期，core 额外加 0.05。排序按最终分、时间、source type/id 确定。
+- FTS 对三类来源分别取候选：查询少于 3 字时使用转义 LIKE，否则使用 FTS5 phrase 与 bm25 名次分；vector 对 query 只编码一次，按用户/model/source type 检索，并回查源行。正文 SHA-256 与 embedding 元数据不一致时丢弃 stale vector 证据，同一来源仍可由 FTS 命中。
+- message 候选必须为 user/assistant、非空且 id 大于 `conversation_clear_after`；向量检索先取足够候选再应用该边界，避免清空前更近向量挤空有效结果。知识正文优先 summary、否则 raw；核心记忆直接读取 memory_items。
+- M3-2 全程只读，不更新 last_accessed、embedding 或其他表，不新增 migration，不调用 LLM/网络；现有 `search_memory`、`search_knowledge`、ConversationService、工具循环保持不变，直到 M3-3 评测后再决定接入。
 - **记忆分层**：核心记忆（常驻画像/偏好）vs 归档记忆（可检索历史）+ 压缩/驱逐。
 - **记忆操作**：add/search（v1）；update/delete/去重/冲突/作用域（M3）。
 - **provenance**：memory_items 关联 message/event/news；diaries/dreams/daily_summaries 通过 `source_event_ids` 关联 `daily_events`，再追到 message/media/news，避免无来源编造。
