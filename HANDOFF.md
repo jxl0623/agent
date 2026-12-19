@@ -194,20 +194,20 @@ python -m pytest -q
 | 轻量数字生活 / 每日阅读笔记 | ✅ `core/reading.py` + `jobs/reading.py`；仅据 RSS/Atom 提要 | ✅ 阅读/配置新增 46 项：来源引文/兴趣隔离、幂等/原子、跨日、开关、日记引用 | ✅ 运行实例已注册 21:00 内部任务与状态；READING_ENABLED 可关闭 | ❌ 真实源/模型待验收（待自然触发） | ✅ 随 M2-10 隔离提交 |
 | 多模态图片 v1（入站） | ✅ M2.5-1～7 离线能力完成：聊天/媒体关联与图片事件已接入隔离入口；新增每日额度、描述缓存和视觉缩略图，代码已部署运行实例 | ✅ 全量 577 passed、2 skipped；额度/上海日期/用户隔离/缓存/缩略图/原图保留均覆盖 | ✅ 已部署运行实例；2026-12-19 真机图片入站/描述/事件通过 | ✅ 2026-12-19 真机发图理解通过（媒体关联 + 图片事件）；URL 路径与 Clash/TUN 场景未验 | ⚠️ M2.5-1/2 于 `1f99bc9`；M2.5-3 于 `fba9d72`；M2.5-4 于 `0f17c05`；M2.5-5 于 `ed8fb3e`；M2.5-6 于 `ada0f3e`；M2.5-7 于 `0b994a8` |
 | 工具调用 v1（四模块 + Agent loop + 审计） | ✅ M2.6-1～8 已部署运行实例；六工具接入 owner 纯文字私聊，4 类成功动作进入 daily_events/回顾；图片不启用工具 | ✅ 全量 859 passed、2 skipped；本轮新增 63 项（四份新增文件 48 项 + loop/bot 追加 15 项）；安全测试和离线 demo 通过 | ✅ 运行实例已部署并接入 | ✅ 2026-12-19 真机验收：备忘、提醒送达、链接总结、图片、get_news 空结果→summarize_url；search_* 与 get_news 命中路径未验 | ✅ M2.6-1～8 已提交（M2.6-8 `e970bb2`）；未推送 |
-| 记忆 v2（embeddings / hybrid / 50 问 / consolidation） | ⚠️ M3-1 embeddings/sqlite-vec 已完成，M3-2～5 未开始 | ✅ M3-1 新增 71 项；全量 930 passed、2 skipped；真实模型离线冒烟通过 | ❌ 未接入聊天/工具 | ❌ 未部署或真机验收 | ⚠️ 当前工作区未提交，正式库仍 v8 |
+| 记忆 v2（embeddings / hybrid / 50 问 / consolidation） | ⚠️ M3-1 embeddings/sqlite-vec 已完成，M3-2～5 未开始 | ✅ M3-1 新增 71 项；全量 930 passed、2 skipped；真实模型离线冒烟通过 | ❌ 未接入聊天/工具 | ❌ 未部署或真机验收 | ⚠️ 已提交 `00f32e5`（未推送），正式库仍 v8 |
 | `daily_metrics` v1（user/assistant 消息与命令计数） | ✅ | ✅ | ✅ | ⚠️ 命令计数已见 1；成功对话消息计数待验证 | ✅ |
 | `/status`（状态、上海今日消息/命令数） | ✅ | ✅ | ✅ | ⚠️ 已真机看到命令计数 1；消息计数待成功对话验证 | ✅ |
 | `/news`、`/simulate morning [--dry-run]` | ✅ owner-only + 命令收据幂等 | ✅ 含重投递/拒绝/dry-run 异常不发 QQ | ✅ 入口接入 | ✅ 2026-12-05/06 自动早报连续两天送达；手动 `/news` 另见历史记录 | ✅ M2-6 实现提交 |
 | `/diary`、`/simulate night` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `/dream [YYYY-MM-DD]`（只读查看） | ✅ `core/dream_commands.py` | ✅ 命令权限/幂等/日期边界 | ✅ 运行实例已接入 | ❌ 无真实 QQ 验收 | ✅ 随 M2-11 隔离提交 |
 | 可靠性（job_runs 补偿 / 故障注入 / 监控 / 每日备份） | ❌ 仅 `job_runs` 表 | ❌ | ❌ | ❌ | ❌ |
-| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 930 passed、2 skipped（2026-12-19；M3-1 后） | — | — | ⚠️ M3-1 当前工作区未提交 |
+| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 930 passed、2 skipped（2026-12-19；M3-1 后） | — | — | ⚠️ M3-1 已提交 `00f32e5`（未推送） |
 | 常开部署 + 30 天实验 | ❌ | — | ❌ | ❌ | ❌ |
 | 公开 README / demo / 简历材料 | ⚠️ README 已有，但非公开/简历版 | ❌ | — | ❌ | ✅ README 已提交 |
 
 **表内关键证据**
 
-- M3-1（2026-12-19）：安装并固定 `sqlite-vec 0.1.9`、`transformers 5.27.1`、`tokenizers 0.23.3`、`safetensors 0.8.0`、`huggingface-hub 2.8.0`；既有 `torch 2.14.1+cpu`、`numpy 2.5.4`、OpenAI/NcatBot 版本未变。模型位于 `D:\agent\data\models\bge-small-zh-v1.5`，revision `7999e1d3359715c523056ef9478215996d62a620`，权重 SHA-256 `354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026`，config SHA-256 `3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a`。migration 009、provider/vector store/service、回填与 smoke 脚本完成；新增 71 项测试，全量 930 passed、2 skipped。真实模型 smoke：512 维、全部有限、L2 范数约 1、重复差 `8.94e-08`、相近句 `0.6551` > 无关句 `0.3847`、临时 sqlite-vec 检索命中。开发/临时库 schema v9；正式库仍 v8，未接聊天/工具、未部署、未提交。回填脚本不自动迁移目标库，要求 `--db` 已升级到最新 schema；`--dry-run` 不加载模型、不写库。
+- M3-1（2026-12-19）：安装并固定 `sqlite-vec 0.1.9`、`transformers 5.27.1`、`tokenizers 0.23.3`、`safetensors 0.8.0`、`huggingface-hub 2.8.0`；既有 `torch 2.14.1+cpu`、`numpy 2.5.4`、OpenAI/NcatBot 版本未变。模型位于 `D:\agent\data\models\bge-small-zh-v1.5`，revision `7999e1d3359715c523056ef9478215996d62a620`，权重 SHA-256 `354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026`，config SHA-256 `3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a`。migration 009、provider/vector store/service、回填与 smoke 脚本完成；新增 71 项测试，全量 930 passed、2 skipped。真实模型 smoke：512 维、全部有限、L2 范数约 1、重复差 `8.94e-08`、相近句 `0.6551` > 无关句 `0.3847`、临时 sqlite-vec 检索命中。开发/临时库 schema v9；正式库仍 v8，未接聊天/工具、未部署；已提交 `00f32e5`（未推送）。回填脚本不自动迁移目标库，要求 `--db` 已升级到最新 schema；`--dry-run` 不加载模型、不写库。
 
 - M2.6-2（2026-12-04 复核；实现于 2026-12-03）：纯内存 ToolRegistry、ToolContext/ToolSpec/ToolResult/ToolError 契约完成；严格 Pydantic 参数 schema 校验、owner/启停过滤和安全错误码由 36 项新增测试覆盖。全量 613 passed、2 skipped；无业务工具或 bot 接入。
 - M2.6-3（2026-12-04）：新增 provider 工具调用适配、最多 5 次请求的串行工具循环及 `tool_calls` 审计；非法参数/未知/停用/越权拒绝执行，handler 错误仅回传安全错误类别。21 项离线审计/循环测试，全量 634 passed、2 skipped，compileall 与 diff check 通过；业务工具/最终聊天接入未完成；未访问正式库/QQ；代码未提交。
@@ -352,4 +352,4 @@ docs/                    DESIGN / DECISIONS / references / spikes
 
 ## 6. 下一步
 
-M1、M2 已完成并部署验收。M3-1 已在隔离开发分支完成：本地 BGE embeddings、sqlite-vec、migration 009、向量存储/服务、回填和离线 smoke 均通过；下一步是 M3-2 混合检索。运行实例仍为 `3332662`，正式库仍 schema v8，M3 未部署；不得未经 owner 批准迁移正式库。M3-1 当前工作区未提交，不自动开始 M3-2。
+M1、M2 已完成并部署验收。M3-1 已在隔离开发分支完成：本地 BGE embeddings、sqlite-vec、migration 009、向量存储/服务、回填和离线 smoke 均通过；下一步是 M3-2 混合检索。运行实例仍为 `3332662`，正式库仍 schema v8，M3 未部署；不得未经 owner 批准迁移正式库。M3-1 已于 `00f32e5` 提交（未推送），不自动开始 M3-2。
