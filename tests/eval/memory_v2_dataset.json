@@ -1,0 +1,1255 @@
+{
+  "version": 1,
+  "description": "全虚构评测数据；不含真实聊天、QQ、密钥或个人信息",
+  "reference_time": "2026-01-01T00:00:00Z",
+  "clear_after_message_key": "msg-clear-cutoff",
+  "documents": [
+    {
+      "key": "msg-old-001",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "旧档案里曾写早餐燕麦加入蓝莓蜂蜜，这条记录已经位于清空边界之前。",
+      "age_days": 120
+    },
+    {
+      "key": "msg-old-002",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "旧的阳台记录提到周一傍晚检查花盆，后来已经调整。",
+      "age_days": 110
+    },
+    {
+      "key": "msg-old-003",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "过期清单曾把旅行用品装进透明袋，目前不再采用。",
+      "age_days": 100
+    },
+    {
+      "key": "msg-old-004",
+      "user": "owner",
+      "source_type": "message",
+      "role": "assistant",
+      "content": "早期笔记建议夜间打开提示音，这项设置已经作废。",
+      "age_days": 90
+    },
+    {
+      "key": "msg-clear-cutoff",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "从这里开始只使用新的虚构记忆记录。",
+      "age_days": 80
+    },
+    {
+      "key": "msg-key-001",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "早餐燕麦固定加入蓝莓蜂蜜，再撒少量南瓜籽。",
+      "age_days": 12.5
+    },
+    {
+      "key": "msg-key-002",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "阳台浇水安排在每周三清晨，先检查土壤湿度。",
+      "age_days": 9
+    },
+    {
+      "key": "msg-key-003",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "通勤雨伞选用墨绿色折叠款，放在背包侧袋。",
+      "age_days": 18
+    },
+    {
+      "key": "msg-key-004",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "阅读灯亮度通常设为百分之四十，避免桌面反光。",
+      "age_days": 6
+    },
+    {
+      "key": "msg-key-005",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "周末烘焙准备做柠檬司康，搭配无糖酸奶。",
+      "age_days": 14
+    },
+    {
+      "key": "msg-key-006",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "文件备份固定在周日晚上九点执行，并检查校验结果。",
+      "age_days": 21
+    },
+    {
+      "key": "msg-key-007",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "跑步路线采用绕湖两圈，结束后在东门拉伸。",
+      "age_days": 4
+    },
+    {
+      "key": "msg-key-008",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "午休音乐播放雨声钢琴，音量保持在较低档。",
+      "age_days": 16
+    },
+    {
+      "key": "msg-key-009",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "旅行收纳使用灰色压缩袋区分替换衣物。",
+      "age_days": 25
+    },
+    {
+      "key": "msg-key-010",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "咖啡豆研磨调到十八格，适合当前的手冲滤杯。",
+      "age_days": 8
+    },
+    {
+      "key": "msg-short-001",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "茶柜里最常补货的是桂花乌龙，喝完再补一盒。",
+      "age_days": 11
+    },
+    {
+      "key": "msg-short-002",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "猫图案收藏只买木质书签，不购买布偶。",
+      "age_days": 13
+    },
+    {
+      "key": "msg-short-003",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "灯罩更换时选择暖白色，让书桌看起来柔和。",
+      "age_days": 17
+    },
+    {
+      "key": "msg-short-004",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "盐放在海盐研磨瓶里，做菜时现磨使用。",
+      "age_days": 19
+    },
+    {
+      "key": "msg-short-005",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "鞋架下层留给米白帆布鞋，雨天不穿。",
+      "age_days": 23
+    },
+    {
+      "key": "msg-sem-001",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "晚上需要温和饮品，我会冲一杯焙火大麦茶，避免影响睡眠。",
+      "age_days": 7
+    },
+    {
+      "key": "msg-sem-002",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "淋雨归来先把旧报纸塞进运动鞋，再放到通风处阴干。",
+      "age_days": 15
+    },
+    {
+      "key": "msg-sem-003",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "窗边的绿萝在每月第一个星期六施一次稀释液肥。",
+      "age_days": 28
+    },
+    {
+      "key": "msg-sem-004",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "睡得太晚的次日，中午散步二十分钟并提前就寝。",
+      "age_days": 3
+    },
+    {
+      "key": "msg-sem-005",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "锅中盐味过重，可放入两块生土豆同煮片刻。",
+      "age_days": 22
+    },
+    {
+      "key": "msg-sem-006",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "乘坐大巴前会准备姜味硬糖，途中含一颗缓解不适。",
+      "age_days": 10
+    },
+    {
+      "key": "msg-sem-007",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "需要估算短边尺寸时，用方格便签纸作为参照。",
+      "age_days": 26
+    },
+    {
+      "key": "msg-sem-008",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "针织衫清洗后平铺在网架上晾干，不使用衣架悬挂。",
+      "age_days": 32
+    },
+    {
+      "key": "msg-sem-009",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "夜间做笔记感到酸涩，就把台灯移到左前方并休息五分钟。",
+      "age_days": 5
+    },
+    {
+      "key": "msg-sem-010",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "离家检查采用拍照清单，厨房和卧室窗锁各拍一张。",
+      "age_days": 9
+    },
+    {
+      "key": "note-sem-001",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "凉拌木耳",
+      "raw": "泡发木耳焯水后立刻投入冰水，随后沥干再调味。",
+      "summary": "泡发木耳焯水后立刻投入冰水，随后沥干再调味。",
+      "age_days": 12
+    },
+    {
+      "key": "note-sem-002",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "票据归档",
+      "raw": "每月把收据按用途扫描成文件，再装入月份信封。",
+      "summary": "每月把收据按用途扫描成文件，再装入月份信封。",
+      "age_days": 24
+    },
+    {
+      "key": "note-sem-003",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "冬季骑行",
+      "raw": "寒冷天气骑行时戴内层薄手套，外面加防风连指套。",
+      "summary": "寒冷天气骑行时戴内层薄手套，外面加防风连指套。",
+      "age_days": 18
+    },
+    {
+      "key": "mem-sem-001",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "专注处理复杂任务时偏好靠窗但没有背景音乐的座位。",
+      "importance": 0.82,
+      "age_days": 35
+    },
+    {
+      "key": "mem-sem-002",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "夜间通知偏好只保留震动，关闭所有提示音。",
+      "importance": 0.88,
+      "age_days": 40
+    },
+    {
+      "key": "note-know-001",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "番茄料理",
+      "raw": "番茄酱汁可以加入烤甜椒增加自然甜味，再用料理机打匀。",
+      "summary": "番茄酱汁加入烤甜椒后口感更圆润。",
+      "age_days": 14
+    },
+    {
+      "key": "note-know-002",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "纸张整理",
+      "raw": "纸张除皱时夹在两张干净白纸之间，再用厚书压一晚。",
+      "summary": null,
+      "age_days": 20
+    },
+    {
+      "key": "note-know-003",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "香草保存",
+      "raw": "香草保存先包湿厨房纸，再放入带孔保鲜盒。",
+      "summary": "香草保存使用湿厨房纸包裹。",
+      "age_days": 27
+    },
+    {
+      "key": "note-know-004",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "夜间观测",
+      "raw": "观星准备应携带红光手电，避免破坏暗视力。",
+      "summary": "观星准备带红光手电和纸质星图。",
+      "age_days": 31
+    },
+    {
+      "key": "note-know-005",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "布料再利用",
+      "raw": "旧衣改造时剪下完整布面，缝成抽绳收纳袋。",
+      "summary": "旧衣改造可制作抽绳收纳袋。",
+      "age_days": 38
+    },
+    {
+      "key": "mem-core-001",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "routine",
+      "content": "晨间顺序固定为先拉伸再喝水，然后整理床铺。",
+      "importance": 0.9,
+      "age_days": 45
+    },
+    {
+      "key": "mem-core-002",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "口味偏好是微辣少糖，酱汁单独放。",
+      "importance": 0.94,
+      "age_days": 50
+    },
+    {
+      "key": "mem-core-003",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "workflow",
+      "content": "会议记录习惯先写结论，再补充讨论过程。",
+      "importance": 0.86,
+      "age_days": 42
+    },
+    {
+      "key": "mem-core-004",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "habit",
+      "content": "充电习惯是电量低于百分之三十再接电源。",
+      "importance": 0.84,
+      "age_days": 55
+    },
+    {
+      "key": "mem-core-005",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "礼物包装偏好牛皮纸和麻绳，不使用亮片。",
+      "importance": 0.91,
+      "age_days": 60
+    },
+    {
+      "key": "msg-rec-001-new",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "花盆标签现在统一使用白色防水笔，雨后字迹仍然清楚。",
+      "age_days": 2
+    },
+    {
+      "key": "msg-rec-001-old",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "花盆标签以前使用普通铅笔，遇水容易模糊。",
+      "age_days": 70
+    },
+    {
+      "key": "msg-rec-002-new",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "周计划复盘改到周五傍晚，整理本周未完成事项。",
+      "age_days": 3
+    },
+    {
+      "key": "msg-rec-002-old",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "周计划复盘过去安排在周日上午，常与出行冲突。",
+      "age_days": 75
+    },
+    {
+      "key": "note-rec-001-new",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "食材保存",
+      "raw": "蘑菇保存改用纸袋冷藏，袋口轻折保持透气。",
+      "summary": "蘑菇保存采用纸袋冷藏。",
+      "age_days": 4
+    },
+    {
+      "key": "note-rec-001-old",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "食材旧法",
+      "raw": "蘑菇保存曾放密封塑料盒，容易积水。",
+      "summary": "蘑菇保存曾用密封塑料盒。",
+      "age_days": 82
+    },
+    {
+      "key": "note-rec-002-new",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "地图整理",
+      "raw": "地图标注中待去地点改用紫色星标，已去地点用圆点。",
+      "summary": "地图标注的待去地点使用紫色星标。",
+      "age_days": 5
+    },
+    {
+      "key": "note-rec-002-old",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "地图旧例",
+      "raw": "地图标注过去把所有地点都画成蓝色方框。",
+      "summary": "地图标注过去使用蓝色方框。",
+      "age_days": 90
+    },
+    {
+      "key": "mem-rec-001-new",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "habit",
+      "content": "钥匙收纳放在玄关第二层的浅木托盘里。",
+      "importance": 0.72,
+      "age_days": 1
+    },
+    {
+      "key": "mem-rec-001-old",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "habit",
+      "content": "钥匙收纳以前放在客厅抽屉，取用不方便。",
+      "importance": 0.72,
+      "age_days": 65
+    },
+    {
+      "key": "mem-imp-001-high",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "priority",
+      "content": "书单优先级最高的条目会标记三颗星，并排到本月前列。",
+      "importance": 0.95,
+      "age_days": 30
+    },
+    {
+      "key": "mem-imp-001-low",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "priority",
+      "content": "书单优先级较低的条目只画空心圆，留待以后阅读。",
+      "importance": 0.55,
+      "age_days": 30
+    },
+    {
+      "key": "mem-imp-002-high",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "safety",
+      "content": "晨跑装备最重要的是反光腰包，天色暗时必须佩戴。",
+      "importance": 0.9,
+      "age_days": 25
+    },
+    {
+      "key": "mem-imp-002-low",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "safety",
+      "content": "晨跑装备的备用毛巾放在门后，可按天气选择。",
+      "importance": 0.5,
+      "age_days": 25
+    },
+    {
+      "key": "mem-imp-003-high",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "烹饪禁忌是所有热菜都不放香菜，可以另装小碟。",
+      "importance": 0.92,
+      "age_days": 34
+    },
+    {
+      "key": "mem-imp-003-low",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "烹饪禁忌还包括少用甜酱，但偶尔可以接受。",
+      "importance": 0.4,
+      "age_days": 34
+    },
+    {
+      "key": "mem-imp-004-high",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "旅行座位优先选靠过道，方便途中起身活动。",
+      "importance": 0.88,
+      "age_days": 29
+    },
+    {
+      "key": "mem-imp-004-low",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "旅行座位若车厢空闲可避开最后一排。",
+      "importance": 0.6,
+      "age_days": 29
+    },
+    {
+      "key": "mem-imp-005-high",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "routine",
+      "content": "学习提醒采用二十五分钟专注加五分钟休息。",
+      "importance": 0.9,
+      "age_days": 36
+    },
+    {
+      "key": "mem-imp-005-low",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "routine",
+      "content": "学习提醒中的长休息可在完成四轮后安排。",
+      "importance": 0.5,
+      "age_days": 36
+    },
+    {
+      "key": "dist-msg-001",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "厨房计时器放在冰箱侧面的磁吸架上。",
+      "age_days": 6
+    },
+    {
+      "key": "dist-msg-002",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "雨衣晾干后折进门口的藤编篮。",
+      "age_days": 9
+    },
+    {
+      "key": "dist-msg-003",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "周二晚上整理一次下载文件夹。",
+      "age_days": 13
+    },
+    {
+      "key": "dist-msg-004",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "窗台抹布按颜色区分玻璃和桌面。",
+      "age_days": 17
+    },
+    {
+      "key": "dist-msg-005",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "便携水杯出门前只装常温水。",
+      "age_days": 21
+    },
+    {
+      "key": "dist-msg-006",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "快递纸箱拆平后集中放到储物间。",
+      "age_days": 24
+    },
+    {
+      "key": "dist-msg-007",
+      "user": "owner",
+      "source_type": "message",
+      "role": "user",
+      "content": "午后休息时把手机留在书房充电。",
+      "age_days": 27
+    },
+    {
+      "key": "dist-note-001",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "厨房清洁",
+      "raw": "木砧板洗净后竖放通风。",
+      "summary": "木砧板需要竖放晾干。",
+      "age_days": 8
+    },
+    {
+      "key": "dist-note-002",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "旅行准备",
+      "raw": "短途出行带一个空帆布袋装临时物品。",
+      "summary": "短途出行准备空帆布袋。",
+      "age_days": 12
+    },
+    {
+      "key": "dist-note-003",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "纸笔用品",
+      "raw": "铅笔削好后套上笔帽再收入盒中。",
+      "summary": "铅笔收纳前套好笔帽。",
+      "age_days": 16
+    },
+    {
+      "key": "dist-note-004",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "烤箱维护",
+      "raw": "烤盘完全冷却后再用软布擦拭。",
+      "summary": "冷却烤盘后再清洁。",
+      "age_days": 20
+    },
+    {
+      "key": "dist-note-005",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "天气记录",
+      "raw": "每日只记录最高温度和降雨情况。",
+      "summary": "天气表记录温度与降雨。",
+      "age_days": 26
+    },
+    {
+      "key": "dist-note-006",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "书架整理",
+      "raw": "工具书按高度从左向右排列。",
+      "summary": "工具书按高度排序。",
+      "age_days": 33
+    },
+    {
+      "key": "dist-note-007",
+      "user": "owner",
+      "source_type": "knowledge",
+      "topic": "水果处理",
+      "raw": "柑橘外皮擦干后放进网篮。",
+      "summary": "柑橘应保持外皮干燥。",
+      "age_days": 39
+    },
+    {
+      "key": "dist-mem-001",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "写便签时偏好使用深蓝色墨水。",
+      "importance": 0.63,
+      "age_days": 18
+    },
+    {
+      "key": "dist-mem-002",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "habit",
+      "content": "回家后先把外套挂到通风衣架。",
+      "importance": 0.58,
+      "age_days": 22
+    },
+    {
+      "key": "dist-mem-003",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "桌面只保留一个陶瓷笔筒。",
+      "importance": 0.61,
+      "age_days": 28
+    },
+    {
+      "key": "dist-mem-004",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "routine",
+      "content": "每月最后一天检查常用药品日期。",
+      "importance": 0.69,
+      "age_days": 41
+    },
+    {
+      "key": "dist-mem-005",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "看电影时关闭桌面氛围灯。",
+      "importance": 0.57,
+      "age_days": 47
+    },
+    {
+      "key": "dist-mem-006",
+      "user": "owner",
+      "source_type": "memory",
+      "kind": "habit",
+      "content": "洗手后把戒指放回方形小盒。",
+      "importance": 0.66,
+      "age_days": 52
+    },
+    {
+      "key": "other-msg-001",
+      "user": "other",
+      "source_type": "message",
+      "role": "user",
+      "content": "另一位虚构用户的饮品清单也写有桂花乌龙，但不得被 owner 检索。",
+      "age_days": 5
+    },
+    {
+      "key": "other-msg-002",
+      "user": "other",
+      "source_type": "message",
+      "role": "user",
+      "content": "另一位虚构用户周末喜欢整理模型零件。",
+      "age_days": 11
+    },
+    {
+      "key": "other-note-001",
+      "user": "other",
+      "source_type": "knowledge",
+      "topic": "桌面习惯",
+      "raw": "文件夹按字母标签排列。",
+      "summary": "文件夹采用字母标签。",
+      "age_days": 15
+    },
+    {
+      "key": "other-note-002",
+      "user": "other",
+      "source_type": "knowledge",
+      "topic": "园艺记录",
+      "raw": "多肉植物放在朝南窗边。",
+      "summary": "多肉植物需要明亮光线。",
+      "age_days": 19
+    },
+    {
+      "key": "other-mem-001",
+      "user": "other",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "另一位虚构用户偏好酸味糖果。",
+      "importance": 0.8,
+      "age_days": 23
+    },
+    {
+      "key": "other-mem-002",
+      "user": "other",
+      "source_type": "memory",
+      "kind": "routine",
+      "content": "另一位虚构用户在傍晚整理工具箱。",
+      "importance": 0.7,
+      "age_days": 29
+    },
+    {
+      "key": "other-mem-003",
+      "user": "other",
+      "source_type": "memory",
+      "kind": "preference",
+      "content": "另一位虚构用户使用橙色行李牌。",
+      "importance": 0.75,
+      "age_days": 37
+    }
+  ],
+  "cases": [
+    {
+      "id": "m3v2-01",
+      "question": "早餐加什么配料？",
+      "query": "早餐燕麦",
+      "expected_answer": "蓝莓蜂蜜",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-001"
+    },
+    {
+      "id": "m3v2-02",
+      "question": "什么时候给阳台植物浇水？",
+      "query": "阳台浇水",
+      "expected_answer": "每周三清晨",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-002"
+    },
+    {
+      "id": "m3v2-03",
+      "question": "通勤用哪一把伞？",
+      "query": "通勤雨伞",
+      "expected_answer": "墨绿色折叠款",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-003"
+    },
+    {
+      "id": "m3v2-04",
+      "question": "阅读时灯光设多少？",
+      "query": "阅读灯亮度",
+      "expected_answer": "百分之四十",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-004"
+    },
+    {
+      "id": "m3v2-05",
+      "question": "周末准备烤什么？",
+      "query": "周末烘焙",
+      "expected_answer": "柠檬司康",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-005"
+    },
+    {
+      "id": "m3v2-06",
+      "question": "文件何时备份？",
+      "query": "文件备份",
+      "expected_answer": "周日晚上九点",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-006"
+    },
+    {
+      "id": "m3v2-07",
+      "question": "平时跑哪条路线？",
+      "query": "跑步路线",
+      "expected_answer": "绕湖两圈",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-007"
+    },
+    {
+      "id": "m3v2-08",
+      "question": "午休听什么？",
+      "query": "午休音乐",
+      "expected_answer": "雨声钢琴",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-008"
+    },
+    {
+      "id": "m3v2-09",
+      "question": "旅行衣物装在哪里？",
+      "query": "旅行收纳",
+      "expected_answer": "灰色压缩袋",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-009"
+    },
+    {
+      "id": "m3v2-10",
+      "question": "手冲研磨使用哪一档？",
+      "query": "咖啡豆研磨",
+      "expected_answer": "十八格",
+      "category": "keyword_exact",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-key-010"
+    },
+    {
+      "id": "m3v2-26",
+      "question": "茶柜常备哪种茶？",
+      "query": "茶",
+      "expected_answer": "桂花乌龙",
+      "category": "short_query",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-short-001"
+    },
+    {
+      "id": "m3v2-27",
+      "question": "猫图案收藏是什么？",
+      "query": "猫",
+      "expected_answer": "木质书签",
+      "category": "short_query",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-short-002"
+    },
+    {
+      "id": "m3v2-28",
+      "question": "灯罩选什么色温？",
+      "query": "灯",
+      "expected_answer": "暖白色",
+      "category": "short_query",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-short-003"
+    },
+    {
+      "id": "m3v2-29",
+      "question": "盐装在哪里？",
+      "query": "盐",
+      "expected_answer": "海盐研磨瓶",
+      "category": "short_query",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-short-004"
+    },
+    {
+      "id": "m3v2-30",
+      "question": "鞋架下层放什么？",
+      "query": "鞋",
+      "expected_answer": "米白帆布鞋",
+      "category": "short_query",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-short-005"
+    },
+    {
+      "id": "m3v2-11",
+      "question": "晚上想喝不含咖啡因的热饮时通常选什么？",
+      "query": "想喝不含咖啡因的热饮时我通常选什么",
+      "expected_answer": "焙火大麦茶",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-001"
+    },
+    {
+      "id": "m3v2-12",
+      "question": "雨天鞋子湿了以后怎样处理？",
+      "query": "下雨天鞋子湿了之后怎么处理",
+      "expected_answer": "旧报纸",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-002"
+    },
+    {
+      "id": "m3v2-13",
+      "question": "书桌植物什么时候补充营养？",
+      "query": "给书桌植物补充营养的安排",
+      "expected_answer": "第一个星期六",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-003"
+    },
+    {
+      "id": "m3v2-14",
+      "question": "熬夜后的第二天怎样恢复状态？",
+      "query": "熬夜后第二天怎样恢复精神",
+      "expected_answer": "散步二十分钟",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-004"
+    },
+    {
+      "id": "m3v2-15",
+      "question": "汤做咸了怎样补救？",
+      "query": "做汤太咸时用什么办法补救",
+      "expected_answer": "两块生土豆",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-005"
+    },
+    {
+      "id": "m3v2-16",
+      "question": "长途乘车不舒服要准备什么？",
+      "query": "长途坐车容易晕的时候带什么",
+      "expected_answer": "姜味硬糖",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-006"
+    },
+    {
+      "id": "m3v2-17",
+      "question": "没有尺子时如何测量小东西？",
+      "query": "临时找不到尺子时如何测量小物件",
+      "expected_answer": "方格便签纸",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-007"
+    },
+    {
+      "id": "m3v2-18",
+      "question": "毛衣洗好后怎样防止变形？",
+      "query": "洗完毛衣怎样避免衣服变形",
+      "expected_answer": "平铺在网架上",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-008"
+    },
+    {
+      "id": "m3v2-19",
+      "question": "晚间写字眼睛疲劳怎样调整？",
+      "query": "晚上写字眼睛累了怎么调整",
+      "expected_answer": "左前方",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-009"
+    },
+    {
+      "id": "m3v2-20",
+      "question": "离开家前怎样确认窗户状态？",
+      "query": "出门前如何确认窗户是否关好",
+      "expected_answer": "拍照清单",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-sem-010"
+    },
+    {
+      "id": "m3v2-21",
+      "question": "怎样让凉拌木耳更爽脆？",
+      "query": "做凉拌菜前怎样让木耳口感更脆",
+      "expected_answer": "立刻投入冰水",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-sem-001"
+    },
+    {
+      "id": "m3v2-22",
+      "question": "纸质收据怎样长期整理？",
+      "query": "纸质票据怎样长期整理比较方便",
+      "expected_answer": "月份信封",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-sem-002"
+    },
+    {
+      "id": "m3v2-23",
+      "question": "冬季骑车如何保护手指？",
+      "query": "冬天骑车手指很冷怎么准备",
+      "expected_answer": "防风连指套",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-sem-003"
+    },
+    {
+      "id": "m3v2-24",
+      "question": "适合专心工作的环境是什么？",
+      "query": "我更喜欢哪种安静的工作环境",
+      "expected_answer": "没有背景音乐",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-sem-001"
+    },
+    {
+      "id": "m3v2-25",
+      "question": "夜间通知怎样设置不扰人？",
+      "query": "晚上提醒消息应该怎么设置才不打扰",
+      "expected_answer": "只保留震动",
+      "category": "semantic_paraphrase",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-sem-002"
+    },
+    {
+      "id": "m3v2-31",
+      "question": "番茄酱汁加入什么更香甜？",
+      "query": "番茄酱汁",
+      "expected_answer": "烤甜椒",
+      "category": "knowledge_note",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-know-001"
+    },
+    {
+      "id": "m3v2-32",
+      "question": "纸张除皱要怎样压？",
+      "query": "纸张除皱",
+      "expected_answer": "厚书压一晚",
+      "category": "knowledge_note",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-know-002"
+    },
+    {
+      "id": "m3v2-33",
+      "question": "香草用什么包裹保存？",
+      "query": "香草保存",
+      "expected_answer": "湿厨房纸",
+      "category": "knowledge_note",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-know-003"
+    },
+    {
+      "id": "m3v2-34",
+      "question": "观星时用哪种照明？",
+      "query": "观星准备",
+      "expected_answer": "红光手电",
+      "category": "knowledge_note",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-know-004"
+    },
+    {
+      "id": "m3v2-35",
+      "question": "旧衣可以改成什么？",
+      "query": "旧衣改造",
+      "expected_answer": "抽绳收纳袋",
+      "category": "knowledge_note",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-know-005"
+    },
+    {
+      "id": "m3v2-36",
+      "question": "早晨先做哪两件事？",
+      "query": "晨间顺序",
+      "expected_answer": "先拉伸再喝水",
+      "category": "core_memory",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-core-001"
+    },
+    {
+      "id": "m3v2-37",
+      "question": "偏好的味道是什么？",
+      "query": "口味偏好",
+      "expected_answer": "微辣少糖",
+      "category": "core_memory",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-core-002"
+    },
+    {
+      "id": "m3v2-38",
+      "question": "会议笔记先写什么？",
+      "query": "会议记录",
+      "expected_answer": "先写结论",
+      "category": "core_memory",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-core-003"
+    },
+    {
+      "id": "m3v2-39",
+      "question": "电量到多少开始充电？",
+      "query": "充电习惯",
+      "expected_answer": "电量低于百分之三十",
+      "category": "core_memory",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-core-004"
+    },
+    {
+      "id": "m3v2-40",
+      "question": "礼物喜欢怎样包装？",
+      "query": "礼物包装",
+      "expected_answer": "牛皮纸和麻绳",
+      "category": "core_memory",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-core-005"
+    },
+    {
+      "id": "m3v2-41",
+      "question": "现在花盆标签用什么写？",
+      "query": "花盆标签",
+      "expected_answer": "白色防水笔",
+      "category": "recency_ranking",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-rec-001-new",
+      "contrast_document_key": "msg-rec-001-old"
+    },
+    {
+      "id": "m3v2-42",
+      "question": "周计划复盘改在什么时候？",
+      "query": "周计划复盘",
+      "expected_answer": "周五傍晚",
+      "category": "recency_ranking",
+      "expected_source_type": "message",
+      "expected_document_key": "msg-rec-002-new",
+      "contrast_document_key": "msg-rec-002-old"
+    },
+    {
+      "id": "m3v2-43",
+      "question": "蘑菇目前怎样保存？",
+      "query": "蘑菇保存",
+      "expected_answer": "纸袋冷藏",
+      "category": "recency_ranking",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-rec-001-new",
+      "contrast_document_key": "note-rec-001-old"
+    },
+    {
+      "id": "m3v2-44",
+      "question": "待去地点用什么地图符号？",
+      "query": "地图标注",
+      "expected_answer": "紫色星标",
+      "category": "recency_ranking",
+      "expected_source_type": "knowledge",
+      "expected_document_key": "note-rec-002-new",
+      "contrast_document_key": "note-rec-002-old"
+    },
+    {
+      "id": "m3v2-45",
+      "question": "钥匙现在放在玄关哪里？",
+      "query": "钥匙收纳",
+      "expected_answer": "玄关第二层",
+      "category": "recency_ranking",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-rec-001-new",
+      "contrast_document_key": "mem-rec-001-old"
+    },
+    {
+      "id": "m3v2-46",
+      "question": "书单里最优先的条目怎样标记？",
+      "query": "书单优先级",
+      "expected_answer": "标记三颗星",
+      "category": "importance_ranking",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-imp-001-high",
+      "contrast_document_key": "mem-imp-001-low"
+    },
+    {
+      "id": "m3v2-47",
+      "question": "晨跑最重要的装备是什么？",
+      "query": "晨跑装备",
+      "expected_answer": "反光腰包",
+      "category": "importance_ranking",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-imp-002-high",
+      "contrast_document_key": "mem-imp-002-low"
+    },
+    {
+      "id": "m3v2-48",
+      "question": "做热菜时有什么禁忌？",
+      "query": "烹饪禁忌",
+      "expected_answer": "不放香菜",
+      "category": "importance_ranking",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-imp-003-high",
+      "contrast_document_key": "mem-imp-003-low"
+    },
+    {
+      "id": "m3v2-49",
+      "question": "旅行时优先选择哪种座位？",
+      "query": "旅行座位",
+      "expected_answer": "靠过道",
+      "category": "importance_ranking",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-imp-004-high",
+      "contrast_document_key": "mem-imp-004-low"
+    },
+    {
+      "id": "m3v2-50",
+      "question": "学习专注一轮多长时间？",
+      "query": "学习提醒",
+      "expected_answer": "二十五分钟",
+      "category": "importance_ranking",
+      "expected_source_type": "memory",
+      "expected_document_key": "mem-imp-005-high",
+      "contrast_document_key": "mem-imp-005-low"
+    }
+  ]
+}

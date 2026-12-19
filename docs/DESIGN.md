@@ -219,7 +219,7 @@ migrate(con) -> int                        # schema_version，幂等
 检索：
 
 - **v1**：FTS5 `trigram` + 最近时间；`len(query) < 3` 用 `LIKE '%…%' ESCAPE '\'`，并转义 `%`/`_`/`\`；≥3 字用 MATCH 短语。
-- **v2**：M3-1 已完成本地 embeddings，M3-2 已完成独立只读混合检索；M3-3 再做 50 问评测与消融，评测前不接聊天/工具。
+- **v2**：M3-1 已完成本地 embeddings，M3-2 已完成独立只读混合检索，M3-3 已完成 50 问真实本地模型评测与消融；下一步 M3-4，当前仍不接聊天/工具。
 
 M3-1 embeddings 契约：
 
@@ -236,7 +236,16 @@ M3-2 混合检索契约：
 - 模式权重：FTS 为 `0.70/0/0.20/0.10`，vector 为 `0/0.70/0.20/0.10`，默认 hybrid 为 `0.35/0.45/0.10/0.10`（顺序为 FTS/vector/recency/importance）；recency 使用 30 天半衰期，core 额外加 0.05。排序按最终分、时间、source type/id 确定。
 - FTS 对三类来源分别取候选：查询少于 3 字时使用转义 LIKE，否则使用 FTS5 phrase 与 bm25 名次分；vector 对 query 只编码一次，按用户/model/source type 检索，并回查源行。正文 SHA-256 与 embedding 元数据不一致时丢弃 stale vector 证据，同一来源仍可由 FTS 命中。
 - message 候选必须为 user/assistant、非空且 id 大于 `conversation_clear_after`；向量检索先取足够候选再应用该边界，避免清空前更近向量挤空有效结果。知识正文优先 summary、否则 raw；核心记忆直接读取 memory_items。
-- M3-2 全程只读，不更新 last_accessed、embedding 或其他表，不新增 migration，不调用 LLM/网络；现有 `search_memory`、`search_knowledge`、ConversationService、工具循环保持不变，直到 M3-3 评测后再决定接入。
+- M3-2 全程只读，不更新 last_accessed、embedding 或其他表，不新增 migration，不调用 LLM/网络；现有 `search_memory`、`search_knowledge`、ConversationService、工具循环保持不变，直到离线评测后另行决定接入。
+
+M3-3 记忆 v2 评测契约：
+
+- `tests/eval/memory_v2_dataset.json` 固定为 version 1 的全虚构受控数据集：92 条文档、50 道题、参考时间 `2026-01-01T00:00:00Z`。类别固定为 keyword_exact 10、semantic_paraphrase 15、short_query 5、knowledge_note 5、core_memory 5、recency_ranking 5、importance_ranking 5；文档覆盖 message/knowledge/memory、owner/other、清空前陷阱、跨用户答案陷阱及至少 20 条未引用干扰项。
+- 数据校验保证答案在预期可见 owner 文档中唯一、query 不含答案、语义改写与目标正文没有共同三字连续片段；排序题显式绑定新旧或高低 importance 对照文档，knowledge 覆盖 summary 优先与 raw 回退。
+- `scripts/eval_memory_v2.py` 只支持 `--seed`。每次在临时目录创建 schema v9 SQLite，按固定时间灌入两个虚构用户，使用 `LocalBGEEmbeddingProvider` 与 `EmbeddingService.backfill` 为双方生成向量，再以原始 M3-2 权重分别运行 fts/vector/hybrid；不提供正式库参数、不联网、不调用 LLM，临时目录完成后删除。
+- 每题 Top 5，以首条包含标准答案的证据位置计算 rank；accuracy@1 与 recall@1/3/5 按命中题数除以 50，MRR 为 `mean(1/rank)`，未命中记 0。报告同时按七类聚合，并计算 hybrid-minus-fts；不设准确率硬门槛。
+- 安全指标统计全部命中的跨用户/无法映射来源和 `message.id <= conversation_clear_after`；退出码 0 表示评测完成且两类计数均为 0，1 表示报告已写但发现违规，2 表示输入、模型或 IO 错误。
+- 报告仅包含题目 ID、类别、排名/布尔值、聚合指标、模型 ID/维度和 canonical JSON SHA-256，不写语料、question、query、答案、文档 key、用户标识或数据库路径。M3-3 不修改检索逻辑/权重，不接现有工具、聊天或 bot，不新增 migration。
 - **记忆分层**：核心记忆（常驻画像/偏好）vs 归档记忆（可检索历史）+ 压缩/驱逐。
 - **记忆操作**：add/search（v1）；update/delete/去重/冲突/作用域（M3）。
 - **provenance**：memory_items 关联 message/event/news；diaries/dreams/daily_summaries 通过 `source_event_ids` 关联 `daily_events`，再追到 message/media/news，避免无来源编造。

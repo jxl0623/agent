@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D49` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D50` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -55,5 +55,6 @@
 | D47 | 2026-12-19 | 部署检查点完成：运行目录 `D:\agent` 的 `docs/reference-mapping` 快进到 `beb3380`（保留 `backup/pre-m2.7-deploy-130aed9`）；正式库 v3→v8（备份 `agent.db.pre-v8-deploy-20261218-231844.bak` / 自动 `.54cee…bak`）；NapCat 改无头运行时（QQ 自动升级 9.9.37 破坏旧注入且上游停更）；模型换 `gpt-6.3-astra`（新 yyapi key 仅 GPT） | 备份、副本演练、完整性/外键/行数核对后完成部署与真机验收；记录无头 NapCat 的 PC QQ 互斥和 GPT 模型选择，避免后续重复排查 |
 | D48 | 2026-12-19 | M3-1 使用本地 transformers + torch CPU 的 `BAAI/bge-small-zh-v1.5`（512 维，固定 revision `7999e1d3359715c523056ef9478215996d62a620`，`local_files_only=True`）与 sqlite-vec 0.1.9；migration 009 采用普通元数据表 + vec0 向量表，通用 `source_type` 为 message/knowledge/memory，并提供显式回填脚本；本阶段只用于开发/临时库，不部署正式库 | 固定模型与哈希确保离线可复现；元数据和向量分离便于幂等、过滤与来源追踪；统一来源类型支持后续混合检索，同时避免 M3-1 提前改变聊天和现有检索路径 |
 | D49 | 2026-12-19 | M3-2 核心层固定为 `memory_items`，归档层为 `messages`/`knowledge_notes`；提供 fts/vector/hybrid 三模式，默认 hybrid 权重为 0.35/0.45/0.10/0.10，recency 使用 30 天半衰期，core bonus 为 0.05；检索只读且在 M3-3 评测前不接工具/聊天，不新增 migration | 将常驻记忆与历史证据分层，同时保留可切换基线和逐项可解释分数；先离线评测再接入，避免未经数据验证改变现有聊天召回行为 |
+| D50 | 2026-12-19 | M3-3 使用 50 题全虚构受控数据集、固定参考时间和临时 schema v9 SQLite，以真实本地 BGE 对 fts/vector/hybrid 做三模式消融；报告不保存语料、query、答案、用户标识，不设准确率硬门槛，不修改 M3-2 权重且不接工具/聊天 | 固定数据与时间使结果可复现，跨用户与 `/clear` 陷阱验证安全边界；先如实记录证据召回数据，再由后续阶段决定是否调整或接入，避免为分数改算法或污染生产路径 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D49 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D50 只记录决策与理由，不重复规则细节。

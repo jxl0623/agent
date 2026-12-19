@@ -2,7 +2,7 @@
 
 > 一个运行在 QQ 上的主动式 AI 伴侣：长期记忆、主动日程、夜间反思与数字生活。
 
-**当前状态：M2 已在运行实例完成部署与真机验收；M3 进行中，M3-1 本地 embeddings 与 M3-2 混合检索已在隔离开发分支完成。** 开发 schema 为 v9，正式库仍为 schema v8；M3 尚未部署，也未接入聊天或现有检索工具。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
+**当前状态：M2 已在运行实例完成部署与真机验收；M3 进行中，M3-1 本地 embeddings、M3-2 混合检索与 M3-3 50 问消融已在隔离开发分支完成。** 开发 schema 为 v9，正式库仍为 schema v8；M3 尚未部署，也未接入聊天或现有检索工具。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
 
 ---
 
@@ -27,7 +27,7 @@
 - **已完成真机验收**：新闻抓取/去重/摘要 → news_items → outbox → owner QQ；`/news`、`/simulate morning [--dry-run]`。2026-12-05、2026-12-06 连续两个早上自动早报成功，各 3 条中文带链接，outbox 均 sent、无兜底、无手动 `/news`。
 - **调度器已接入生命周期**：窗口/jitter、job_runs 幂等；已注册早报与 30 秒 outbox 轮询；`/status` 显示实际启用状态与下次早报。
 - **日事件与夜间功能**：日事件与知识来源追溯（schema v8）；睡前回顾引用 2–3 条 owner 当日原始事件、提出 1–2 个回忆问题，经 outbox 幂等发送；少于两条有效事件不发送。睡前回顾 32 项、日记/日总结 45 项本地测试通过；后者 23:30 内部生成、200–400 字 AI 第一人称、来源引文可追溯，不主动发送；每日阅读 21:00 从三源提要选一条、记录兴趣与可追溯笔记，进入当日日记；READING_ENABLED=false 可关闭。阅读/配置新增 46 项测试通过；梦在 23:45 基于当日事件虚构重组，明确标注并保存来源，`/dream [YYYY-MM-DD]` 仅 owner 私聊查看，新增 53 项测试通过。M2-12 已统一 `now`/`dry_run` 调用；M2.5-1 已验证 yyapi data URL 与远程 HTTPS URL 图片输入，M2.5-2 已完成 media 存储；M2.5-3 入站解析/下载、M2.5-4 视觉 provider 与 M2.5-5 图片聊天接入均已离线验证；M2.5-5 新增 18 项测试，M2.5-6 新增 7 项测试；M2.5-7 新增 20 项测试（额度、媒体缓存、降采样）；当时全量 577 passed、2 skipped（2026-12-02）。2026-12-19 已部署运行实例并完成图片理解真机验收（NapCat 本地路径）；图片 URL 路径仍待验收。
-- **下一步**：M3-3 进行 50 问评测与 FTS/vector/hybrid 消融；M3-2 当前只提供独立只读检索服务。运行实例和正式库保持 M2 / schema v8，未经 owner 批准不得应用 migration 009。
+- **下一步**：M3-4 夜间 consolidation / 冲突处理 / 保留策略。M3-3 仅完成离线评测，M3-2 检索仍未接入现有工具或聊天；运行实例和正式库保持 M2 / schema v8，未经 owner 批准不得应用 migration 009。
 - **工具离线完成**：M2.6-1～8 已完成六工具及 owner 纯文字聊天接入、审计、四类成功动作进入 daily_events/回顾、安全测试和离线 demo；图片不启用工具。M2.6-8 已于 `e970bb2` 提交；全量 859 passed、2 skipped（新增 63 项，四份新增文件 48 项）；compileall、demo 和 diff check 通过。2026-12-19 已部署并经真实 QQ/LLM 验收（范围见 HANDOFF 部署记录）。
 
 ---
@@ -57,7 +57,15 @@ python scripts/backfill_embeddings.py --db <SQLite路径> --user <QQ> --dry-run
 
 ### M3-2 混合检索
 
-`HybridRetriever` 支持 `fts`、`vector`、`hybrid` 三模式和单次模式覆盖；默认 hybrid 综合 FTS、向量、30 天半衰期 recency、importance，并给 `memory_items` 核心层 0.05 bonus。`messages` 与 `knowledge_notes` 属于归档层，消息严格尊重 `/clear` 边界；旧向量通过正文 SHA-256 校验排除。返回值包含各分数组件与命中来源，检索和核心记忆读取均不写库。当前模块未接 `search_memory`/`search_knowledge`、聊天或工具，等待 M3-3 离线评测。
+`HybridRetriever` 支持 `fts`、`vector`、`hybrid` 三模式和单次模式覆盖；默认 hybrid 综合 FTS、向量、30 天半衰期 recency、importance，并给 `memory_items` 核心层 0.05 bonus。`messages` 与 `knowledge_notes` 属于归档层，消息严格尊重 `/clear` 边界；旧向量通过正文 SHA-256 校验排除。返回值包含各分数组件与命中来源，检索和核心记忆读取均不写库。当前模块未接 `search_memory`/`search_knowledge`、聊天或工具。
+
+### M3-3 记忆 v2 评测
+
+```bat
+python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"
+```
+
+评测使用 92 条全虚构文档、50 道题、固定参考时间和临时 schema v9 SQLite，不读取正式库、不联网、不调用 LLM。真实本地模型结果：fts accuracy@1/recall@5/MRR 为 `0.48/0.70/0.5850`，vector 为 `0.78/0.94/0.8483`，hybrid 为 `0.58/0.90/0.7167`；hybrid 相比 fts 提升 `+0.10/+0.20/+0.1317`。两次运行的 digest、指标与逐题结果一致，三模式跨用户泄漏和 `/clear` 违规均为 0。报告写入 gitignored 的 `data/eval/results/`，且不包含语料、query、答案或用户标识；这衡量证据召回，不是 LLM 回答准确率。
 
 ---
 
@@ -92,7 +100,7 @@ channels/qq.py  →  core/agent.py  →  providers/llm.py
 
 ## 设计亮点（部分仍在实现）
 
-- **三层记忆**：事实（备忘/知识/新闻）、关系（用户画像/共同经历）、自我（心情/项目/日记/梦）。M3-1 已完成本地 BGE + sqlite-vec，M3-2 已完成可切换、可解释的 FTS/vector/hybrid 只读检索与 core/archive 分层；尚未接入聊天。
+- **三层记忆**：事实（备忘/知识/新闻）、关系（用户画像/共同经历）、自我（心情/项目/日记/梦）。M3-1 已完成本地 BGE + sqlite-vec，M3-2 已完成可切换、可解释的 FTS/vector/hybrid 只读检索与 core/archive 分层，M3-3 已完成 50 问真实本地模型消融；尚未接入聊天。
 - **主动日程**：早报、睡前回顾、少量自发分享；有安静时段、每日上限、时间窗口抖动、幂等和停机补偿。
 - **夜间反思**：日事件总结 → 记忆提炼 → 第一人称日记 → 梦境生成 → 状态更新。日记和梦都基于当天真实事件，不凭空编造。
 - **数字生活**：它自己读新闻/论文、写阅读笔记、推进长期项目；这些内容会进入日记和聊天，而不是每天现编。
@@ -151,16 +159,17 @@ netstat -ano | findstr :3001
 python -m pytest -q
 ```
 
-看到 `Bot 已就绪` 即成功；当前开发分支离线测试为 `989 passed, 2 skipped`（M3-2 新增 59 项；两个 skipped 为 Windows symlink 权限测试）。运行实例仍未部署 M3。用另一个 QQ 私聊机器人测试。
+看到 `Bot 已就绪` 即成功；当前开发分支离线测试为 `1015 passed, 2 skipped`（M3-3 新增 26 项；两个 skipped 为 Windows symlink 权限测试）。运行实例仍未部署 M3。用另一个 QQ 私聊机器人测试。
 
 离线召回评测：
 
 ```bat
 python -m scripts.eval_recall --seed
 python -m scripts.eval_recall --db data/agent.db
+python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"
 ```
 
-受控样本库 10/10；正式库只读快照 1/10（样本未完整覆盖且受 `/clear` 边界约束）。这是关键词证据召回，不是模型最终回答准确率；样本来源、只读方式和报告说明见 [评测文档](tests/eval/README.md)。
+前两条是 M1 关键词证据召回：受控样本库 10/10，正式库只读快照 1/10（样本未完整覆盖且受 `/clear` 边界约束）。第三条是 M3-3 全虚构 50 问三模式消融，只使用临时库与本地模型。两者都不等于模型最终回答准确率；样本来源、指标口径和报告隐私约束见 [评测文档](tests/eval/README.md)。
 
 ### 5. 关闭
 
@@ -177,7 +186,7 @@ python -m scripts.eval_recall --db data/agent.db
 | M2 | 早报 + 睡前回顾 + 日记/梦 + 轻量数字生活 | 已部署（2026-12-19，正式库 v8；M2-1～M2-12 代码上线，早报真机验收完成，回顾/日记/梦/阅读待自然触发观察） |
 | M2.5 | 多模态图片 v1（入站）：图片理解/存储/进回顾 | 已部署并完成真机图片理解验收（2026-12-19，本地路径；媒体关联与图片事件通过；URL 路径待验） |
 | M2.6 | 工具调用 v1：备忘/提醒、检索、链接总结、新闻筛选 + 审计 | 已部署并完成真机验收（2026-12-19：备忘、提醒送达、链接总结、get_news 空结果→summarize_url、图片；search_* 与 get_news 命中路径未真机验） |
-| M3 | 记忆 v2：本地 embedding、混合检索、50 问评测、消融 | 进行中：M3-1/M3-2 已在开发分支完成；M3-3 待开始，未部署 |
+| M3 | 记忆 v2：本地 embedding、混合检索、50 问评测、消融 | 进行中：M3-1/M3-2/M3-3 已在开发分支完成；M3-4 待开始，未部署 |
 | M4 | 调度可靠性 + 故障注入 + 监控/备份 | 待开始 |
 | M5 | 30 天常开实验 + 留存分析 + 简历材料 | 待开始（需常开主机） |
 

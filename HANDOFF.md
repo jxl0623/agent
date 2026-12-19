@@ -2,7 +2,7 @@
 
 > **一句话**：一个运行在 QQ 上的主动式 AI 伴侣——长期记忆、主动日程、夜间反思与数字生活。
 >
-> **当前阶段**：**M3 进行中；M3-2 混合记忆检索已在隔离开发分支完成，下一步 M3-3。** M3-2 提供 fts/vector/hybrid 三模式、可解释分数组件、`memory_items` 核心层与 `messages`/`knowledge_notes` 归档层，尊重 `/clear` 且全程只读；未接工具/聊天，无新 migration，开发 schema 仍 v9。运行实例与正式库仍为已验收的 M2 / schema v8，M3 未部署；全量测试 989 passed、2 skipped。
+> **当前阶段**：**M3 进行中；M3-3 记忆 v2 50 问评测与三模式消融已在隔离开发分支完成，下一步 M3-4。** 92 条全虚构文档、50 道题以固定时间和临时 schema v9 SQLite 评测 fts/vector/hybrid；真实本地 BGE 两次结果一致，hybrid 相对 fts 的 accuracy@1/recall@5/MRR 为 `+0.10/+0.20/+0.1317`，安全计数均为 0。未改 M3-2 权重，未接工具/聊天，未部署；运行实例与正式库仍为 M2 / schema v8。全量测试 1015 passed、2 skipped。
 >
 > **给 Codex**：先读下方「给 Codex 的交接协议」，再读 §2、§4。任务只在 `PLAN.md`，不要从本文件推断 TODO。
 
@@ -27,7 +27,7 @@
 1. 读本协议、§2 当前状态表、§4 核心约束。
 2. 读 `PLAN.md` §0 和当前任务行；只做该任务，不提前做下一阶段。任务为 `[x]` 不要重做；为 `[!]` 先报告阻塞。
 3. 读 `docs/DESIGN.md` 对应章节；表结构以 `src/storage/migrations/*.sql` 为准。
-4. 跑 `python -m pytest -q` 确认基线（M3-2 复跑 989 passed、2 skipped）；跑 `git status --short` 确认工作区状态。
+4. 跑 `python -m pytest -q` 确认基线（M3-3 复跑 1015 passed、2 skipped）；跑 `git status --short` 确认工作区状态。
 5. 文档/代码冲突时，以代码、测试、正式库现状为准；先报告，不要猜。
 
 ### 当前执行边界（2026-11-28）
@@ -194,18 +194,20 @@ python -m pytest -q
 | 轻量数字生活 / 每日阅读笔记 | ✅ `core/reading.py` + `jobs/reading.py`；仅据 RSS/Atom 提要 | ✅ 阅读/配置新增 46 项：来源引文/兴趣隔离、幂等/原子、跨日、开关、日记引用 | ✅ 运行实例已注册 21:00 内部任务与状态；READING_ENABLED 可关闭 | ❌ 真实源/模型待验收（待自然触发） | ✅ 随 M2-10 隔离提交 |
 | 多模态图片 v1（入站） | ✅ M2.5-1～7 离线能力完成：聊天/媒体关联与图片事件已接入隔离入口；新增每日额度、描述缓存和视觉缩略图，代码已部署运行实例 | ✅ 全量 577 passed、2 skipped；额度/上海日期/用户隔离/缓存/缩略图/原图保留均覆盖 | ✅ 已部署运行实例；2026-12-19 真机图片入站/描述/事件通过 | ✅ 2026-12-19 真机发图理解通过（媒体关联 + 图片事件）；URL 路径与 Clash/TUN 场景未验 | ⚠️ M2.5-1/2 于 `1f99bc9`；M2.5-3 于 `fba9d72`；M2.5-4 于 `0f17c05`；M2.5-5 于 `ed8fb3e`；M2.5-6 于 `ada0f3e`；M2.5-7 于 `0b994a8` |
 | 工具调用 v1（四模块 + Agent loop + 审计） | ✅ M2.6-1～8 已部署运行实例；六工具接入 owner 纯文字私聊，4 类成功动作进入 daily_events/回顾；图片不启用工具 | ✅ 全量 859 passed、2 skipped；本轮新增 63 项（四份新增文件 48 项 + loop/bot 追加 15 项）；安全测试和离线 demo 通过 | ✅ 运行实例已部署并接入 | ✅ 2026-12-19 真机验收：备忘、提醒送达、链接总结、图片、get_news 空结果→summarize_url；search_* 与 get_news 命中路径未验 | ✅ M2.6-1～8 已提交（M2.6-8 `e970bb2`）；未推送 |
-| 记忆 v2（embeddings / hybrid / 50 问 / consolidation） | ⚠️ M3-1 embeddings/sqlite-vec、M3-2 混合检索已完成；M3-3～5 未开始 | ✅ M3-2 新增 59 项；全量 989 passed、2 skipped；三模式、分数公式、层次、/clear、只读均覆盖 | ❌ 未接入聊天/工具 | ❌ 未部署或真机验收 | ⚠️ M3-2 已提交 `a49cc9f`（未推送），正式库仍 v8 |
+| 记忆 v2（embeddings / hybrid / 50 问 / consolidation） | ⚠️ M3-1 embeddings/sqlite-vec、M3-2 混合检索、M3-3 50 问消融已完成；M3-4～5 未开始 | ✅ M3-3 新增 26 项；全量 1015 passed、2 skipped；50 题、三模式指标、复现性、跨用户与 `/clear` 安全均覆盖 | ❌ 未接入聊天/工具 | ❌ 未部署或真机验收 | ⚠️ M3-3 当前工作区未提交，正式库仍 v8 |
 | `daily_metrics` v1（user/assistant 消息与命令计数） | ✅ | ✅ | ✅ | ⚠️ 命令计数已见 1；成功对话消息计数待验证 | ✅ |
 | `/status`（状态、上海今日消息/命令数） | ✅ | ✅ | ✅ | ⚠️ 已真机看到命令计数 1；消息计数待成功对话验证 | ✅ |
 | `/news`、`/simulate morning [--dry-run]` | ✅ owner-only + 命令收据幂等 | ✅ 含重投递/拒绝/dry-run 异常不发 QQ | ✅ 入口接入 | ✅ 2026-12-05/06 自动早报连续两天送达；手动 `/news` 另见历史记录 | ✅ M2-6 实现提交 |
 | `/diary`、`/simulate night` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `/dream [YYYY-MM-DD]`（只读查看） | ✅ `core/dream_commands.py` | ✅ 命令权限/幂等/日期边界 | ✅ 运行实例已接入 | ❌ 无真实 QQ 验收 | ✅ 随 M2-11 隔离提交 |
 | 可靠性（job_runs 补偿 / 故障注入 / 监控 / 每日备份） | ❌ 仅 `job_runs` 表 | ❌ | ❌ | ❌ | ❌ |
-| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 989 passed、2 skipped（2026-12-19；M3-2 后） | — | — | ⚠️ M3-2 已提交 `a49cc9f`（未推送） |
+| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1015 passed、2 skipped（2026-12-19；M3-3 后） | — | — | ⚠️ M3-3 当前工作区未提交 |
 | 常开部署 + 30 天实验 | ❌ | — | ❌ | ❌ | ❌ |
 | 公开 README / demo / 简历材料 | ⚠️ README 已有，但非公开/简历版 | ❌ | — | ❌ | ✅ README 已提交 |
 
 **表内关键证据**
+
+- M3-3（2026-12-19，未提交）：新增 `tests/eval/memory_v2_dataset.json`、`scripts/eval_memory_v2.py`、`tests/unit/test_memory_v2_eval.py`。数据集含 92 条全虚构文档、50 题（关键词 10、语义 15、短查询/知识/核心/时效/重要性各 5），digest `853dbed13a16e441df08da507e04a4bea7d5bc719e870f7a42b68f50fe26033e`；固定 `2026-01-01T00:00:00Z`，每次创建临时 schema v9 库并为两个虚构用户回填本地向量。真实命令 `python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"` 连续两次结果一致：fts accuracy@1/recall@1/3/5/MRR=`0.48/0.48/0.68/0.70/0.5850`，vector=`0.78/0.78/0.92/0.94/0.8483`，hybrid=`0.58/0.58/0.82/0.90/0.7167`；hybrid-minus-fts=`+0.10/+0.10/+0.14/+0.20/+0.1317`。三模式跨用户泄漏和清空边界违规均为 0；报告位于 `data/eval/results/20261219T135001Z_memory_v2_seed_1a7ee761.json` 与 `20261219T135254Z_memory_v2_seed_96ab5a3c.json`（gitignored）。新增 26 项测试，全量 1015 passed、2 skipped；未改权重、未接工具/聊天、未部署。
 
 - M3-2（2026-12-19）：新增 `src/core/hybrid_retrieval.py`，以 `memory_items` 为 core、`messages`/`knowledge_notes` 为 archive；支持 fts/vector/hybrid 三模式，默认 hybrid 权重为 FTS 0.35、vector 0.45、recency 0.10、importance 0.10，30 天半衰期并给 core 0.05 bonus。FTS 使用 trigram phrase/<3 字 LIKE，向量候选校验当前正文 SHA-256 并排除 stale vector；message 尊重 `conversation_clear_after`，检索和 core memories 均只读。新增 59 项测试，全量 989 passed、2 skipped；无新 migration，未改 M3-1 文件，未接工具/聊天、未部署；已提交 `a49cc9f`（未推送）。
 
@@ -223,7 +225,7 @@ python -m pytest -q
 
 - 真机：owner 已在 2026-11-24 提供旧内容召回、`/clear` 隔离、新内容召回与重启后召回的手测结果；清空后的误导性“首次对话”提示已修复并手测通过。2026-11-25 只读核对正式库 schema v2、1 个用户、46 条消息；旧消息仍在，清空边界生效。
 - 召回：`data/eval/results/20261125T042846Z_seed_1614a293.json` 为受控样本库 10/10；`20261125T042845Z_database_61f52ae0.json` 为正式库快照 1/10。前两条代号在清空边界之前，第三条可召回；其余合成样本未完整进入正式库。报告不含正文/账号，正式库文件哈希未变化；口径见 `tests/eval/README.md`。
-- 测试：`python -m pytest -q` → 989 passed、2 skipped（M3-2 全量复跑）；新增 `test_hybrid_retrieval.py` 定向 59 passed；两个 skipped 仍为 Windows symlink 权限测试；compileall 与 `git diff --check` 通过。
+- 测试：`python -m pytest -q` → 1015 passed、2 skipped（M3-3 全量复跑）；新增 `test_memory_v2_eval.py` 定向 26 passed；两个 skipped 仍为 Windows symlink 权限测试。真实本地 BGE 评测两次退出码均为 0；compileall 与 `git diff --check` 通过。
 - 早报验收（已完成）：2026-12-05 自动早报 09:10:49 开始、09:10:55 outbox sent，3 条中文带链接；2026-12-06 自动早报 08:04:55 开始、08:05:01 outbox sent，3 条中文带链接。两次 `job_runs` 均 success、attempts=1、无兜底；两天命令计数均 1（仅 `/status`），无手动 `/news`。2026-11-28 手动 `/news` 与 2026-11-29 单日自动兜底只保留历史观察，不计入验收。
 - 隔离分支核对（2026-11-30）：基线 HEAD `1f99bc9`；M2.5-3 阻塞修复后全量 pytest 514 passed、2 skipped，compileall 通过。NcatBot file_id 路径改用 `event.api.get_file(file_id)`；URL 仅允许解析到 global IP，最多 5 次重定向且每跳复验；本地路径须位于显式 `allowed_local_roots`。正式库未访问或迁移。隔离分支未合并、未部署；真实 QQ 收图及 get_file 对真实 image file_id 的支持仍待 owner 真机验收。
 - M2.5-1 spike（2026-11-29）：NcatBot 5.5.11 的 Image 字段、filter_image()、异步 event.get_attachments()、本地文件/URL mock 下载、图文保留和 4 图上限通过离线自检；本轮 yyapi data URL 成功（3076.33 ms，193 字符），远程 HTTPS URL 成功（1766.98 ms，114 字符），均有中文且无错误。M2.5-1 标记 [x]，真实 QQ 收图仍由 owner 验收；详见 docs/spikes/M2.5-1_vision_spike.md。
@@ -293,7 +295,9 @@ src/providers/           news.py、llm.py、vision.py、embeddings.py（本地 B
 src/jobs/                morning.py；隔离分支另有 bedtime.py、daily_writing.py、reading.py、dreams.py；contracts.py（契约）
 src/channels/            qq.py（契约，未接管运行）
 src/utils/               logger.py、napcat_sync.py
-tests/unit/              989 passed、2 skipped（M3-2 后；新增 59 项）
+scripts/eval_memory_v2.py  M3-3 临时库三模式评测；不提供正式库参数
+tests/eval/             memory_v2_dataset.json（92 文档/50 题，全虚构）
+tests/unit/              1015 passed、2 skipped（M3-3 后；本轮新增 26 项）
 docs/                    DESIGN / DECISIONS / references / spikes
 ```
 
@@ -330,7 +334,7 @@ docs/                    DESIGN / DECISIONS / references / spikes
 |---|---|---|
 | 运行时 | NcatBot 5.5.11 + 手动 NapCat + WS 3001 | D01–D03 |
 | LLM | yyapi OpenAI 兼容；2026-12-19 起 `gpt-6.3-astra`（D04 当时为 `claude-sonnet-5`）；base URL 必须带 `www` | D04、D12、D47 |
-| 存储/检索 | SQLite + WAL + FTS5 + sqlite-vec；M3-2 三模式混合检索只读且未接聊天 | D11、D21、D48、D49 |
+| 存储/检索 | SQLite + WAL + FTS5 + sqlite-vec；M3-3 已完成三模式受控评测，仍未接聊天 | D11、D21、D48–D50 |
 | 调度 | APScheduler `AsyncIOScheduler`，在 `on_startup` 启动 | D17 |
 | 主动消息/outbox | 社交 3 条/天；提醒独立额度；kind-specific idem_key；7 状态机 | D16、D29、D31–D33 |
 | 结构化输出 | `json_object` + 严格 schema + 接地校验 + 单次修复重试 | D22 |
@@ -348,10 +352,10 @@ docs/                    DESIGN / DECISIONS / references / spikes
 | 验收节奏 | M2-6 延后，先做 M2.5；离线完成后的真机检查点不变 | D37 |
 | M2.5 图片存储 | 先存未关联 media；聊天成功后再 link，不写部分 user message | D38 |
 
-完整决策日志（D01–D49；日期、理由、历史编号对照）见 [`docs/DECISIONS.md`](docs/DECISIONS.md)。
+完整决策日志（D01–D50；日期、理由、历史编号对照）见 [`docs/DECISIONS.md`](docs/DECISIONS.md)。
 
 ---
 
 ## 6. 下一步
 
-M1、M2 已完成并部署验收。M3-1 与 M3-2 已在隔离开发分支完成；下一步是 M3-3 50 问评测与消融。M3-2 仅增加独立只读混合检索服务，未接现有工具/聊天，不新增 migration，不改 M3-1 文件。运行实例仍为 `3332662`，正式库仍 schema v8，M3 未部署；M3-2 已于 `a49cc9f` 提交（未推送），不自动开始 M3-3。
+M1、M2 已完成并部署验收。M3-1、M3-2 与 M3-3 已在隔离开发分支完成；下一步是 M3-4 夜间 consolidation / 冲突处理 / 保留策略。M3-3 只增加全虚构数据集、离线评测脚本与测试，不修改检索权重，不接现有工具/聊天，不新增 migration。运行实例仍为 `3332662`，正式库仍 schema v8，M3 未部署；M3-3 当前工作区未提交，不自动开始 M3-4。
