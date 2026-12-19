@@ -2,7 +2,7 @@
 
 > 一个运行在 QQ 上的主动式 AI 伴侣：长期记忆、主动日程、夜间反思与数字生活。
 
-**当前状态：2026-12-19 已部署到运行实例并完成真机验收——M2-6 连续两天早报验收完成，M2.5 图片入站与 M2.6-1～8 工具聊天已上线（正式库 schema v8）。** 已实现 QQ 私聊 AI 对话、owner 白名单、SQLite 持久化上下文、新闻三源抓取/排序/摘要、outbox 与调度器、日事件/睡前回顾/日记日总结/每日阅读/梦、图片入站理解与工具调用审计；真机已验证备忘、提醒送达（3 分钟提醒准时到达）、链接总结、get_news 空结果提示后由模型查官网、图片理解（媒体关联 + 图片事件）。未真机验证：search_memory/search_knowledge、get_news 命中近期新闻、图片 URL 路径及夜间定时任务。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
+**当前状态：M2 已在运行实例完成部署与真机验收；M3 进行中，M3-1 本地 embeddings + sqlite-vec 已在隔离开发分支完成。** 开发 schema 为 v9，正式库仍为 schema v8；M3-1 尚未部署，也未接入聊天或现有检索工具。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
 
 ---
 
@@ -27,7 +27,7 @@
 - **已完成真机验收**：新闻抓取/去重/摘要 → news_items → outbox → owner QQ；`/news`、`/simulate morning [--dry-run]`。2026-12-05、2026-12-06 连续两个早上自动早报成功，各 3 条中文带链接，outbox 均 sent、无兜底、无手动 `/news`。
 - **调度器已接入生命周期**：窗口/jitter、job_runs 幂等；已注册早报与 30 秒 outbox 轮询；`/status` 显示实际启用状态与下次早报。
 - **日事件与夜间功能**：日事件与知识来源追溯（schema v8）；睡前回顾引用 2–3 条 owner 当日原始事件、提出 1–2 个回忆问题，经 outbox 幂等发送；少于两条有效事件不发送。睡前回顾 32 项、日记/日总结 45 项本地测试通过；后者 23:30 内部生成、200–400 字 AI 第一人称、来源引文可追溯，不主动发送；每日阅读 21:00 从三源提要选一条、记录兴趣与可追溯笔记，进入当日日记；READING_ENABLED=false 可关闭。阅读/配置新增 46 项测试通过；梦在 23:45 基于当日事件虚构重组，明确标注并保存来源，`/dream [YYYY-MM-DD]` 仅 owner 私聊查看，新增 53 项测试通过。M2-12 已统一 `now`/`dry_run` 调用；M2.5-1 已验证 yyapi data URL 与远程 HTTPS URL 图片输入，M2.5-2 已完成 media 存储；M2.5-3 入站解析/下载、M2.5-4 视觉 provider 与 M2.5-5 图片聊天接入均已离线验证；M2.5-5 新增 18 项测试，M2.5-6 新增 7 项测试；M2.5-7 新增 20 项测试（额度、媒体缓存、降采样）；当时全量 577 passed、2 skipped（2026-12-02）。2026-12-19 已部署运行实例并完成图片理解真机验收（NapCat 本地路径）；图片 URL 路径仍待验收。
-- **下一步**：M3 记忆 v2 未开始，需 owner 明确指示后再进入；可先自然观察 08:00 早报、22:00 睡前回顾、23:30 日记、21:00 阅读、23:45 梦在新模型与 v8 正式库下的表现，并按需补测 search_*、get_news 命中路径、图片 URL 路径。回滚点：`backup/pre-m2.7-deploy-130aed9`（`130aed9`）与 `data/agent.db.pre-v8-deploy-20261218-231844.bak`。
+- **下一步**：M3-2 混合检索（FTS + vector + recency/importance/relevance）；M3-1 只完成本地 embedding、向量存储与回填基础设施。运行实例和正式库保持 M2 / schema v8，未经 owner 批准不得应用 migration 009。
 - **工具离线完成**：M2.6-1～8 已完成六工具及 owner 纯文字聊天接入、审计、四类成功动作进入 daily_events/回顾、安全测试和离线 demo；图片不启用工具。M2.6-8 已于 `e970bb2` 提交；全量 859 passed、2 skipped（新增 63 项，四份新增文件 48 项）；compileall、demo 和 diff check 通过。2026-12-19 已部署并经真实 QQ/LLM 验收（范围见 HANDOFF 部署记录）。
 
 ---
@@ -39,6 +39,21 @@ python scripts/demo_tools.py
 ```
 
 脚本只用 tempfile 临时 SQLite、固定虚构数据与 fake 工具调用 provider/JSON LLM/网页抓取；演示备忘/提醒、摘要成功与私网/超时安全提示、四条本地新闻、tool_calls 审计、daily_events 工具动作，以及五轮上限（只执行四轮工具）。不读写 data/，不联网、不启动 bot/NapCat/QQ；退出码 0。该 demo 不代替 owner 真机验收。
+
+---
+
+## M3-1 本地 embedding 准备
+
+依赖已精确固定在 `requirements.txt`：`sqlite-vec 0.1.9`、`transformers 5.27.1`、`tokenizers 0.23.3`、`safetensors 0.8.0`、`huggingface-hub 2.8.0`；运行环境沿用既有 `torch 2.14.1+cpu` 与 `numpy 2.5.4`。
+
+模型使用 `BAAI/bge-small-zh-v1.5` revision `7999e1d3359715c523056ef9478215996d62a620`，放在 `data/models/bge-small-zh-v1.5/`，只保留运行必需的 config/tokenizer/vocab/model.safetensors 文件。模型目录在 gitignore 中，不进入仓库；运行时强制 `local_files_only=True`。可通过 `.env` 的 `EMBEDDING_MODEL_PATH` 指向其他本地绝对路径。
+
+```bat
+python scripts/embedding_smoke.py --model-path "D:\agent\data\models\bge-small-zh-v1.5"
+python scripts/backfill_embeddings.py --db <SQLite路径> --user <QQ> --dry-run
+```
+
+回填脚本要求显式 `--db` 与 `--user`，不会隐式选择正式库，也不会自动迁移目标库；目标库必须已升级到最新 schema（v9），否则拒绝执行。`--dry-run` 不加载模型、不写库。当前不得对 `data/agent.db` 执行该命令。
 
 ---
 
@@ -73,7 +88,7 @@ channels/qq.py  →  core/agent.py  →  providers/llm.py
 
 ## 设计亮点（部分仍在实现）
 
-- **三层记忆**：事实（备忘/知识/新闻）、关系（用户画像/共同经历）、自我（心情/项目/日记/梦）。检索先做 SQLite FTS + 时间/重要性，再升级到 FTS + 本地 embedding 的混合检索。
+- **三层记忆**：事实（备忘/知识/新闻）、关系（用户画像/共同经历）、自我（心情/项目/日记/梦）。M3-1 已完成 SQLite FTS 之外的本地 BGE + sqlite-vec 基础设施；M3-2 再接入混合检索。
 - **主动日程**：早报、睡前回顾、少量自发分享；有安静时段、每日上限、时间窗口抖动、幂等和停机补偿。
 - **夜间反思**：日事件总结 → 记忆提炼 → 第一人称日记 → 梦境生成 → 状态更新。日记和梦都基于当天真实事件，不凭空编造。
 - **数字生活**：它自己读新闻/论文、写阅读笔记、推进长期项目；这些内容会进入日记和聊天，而不是每天现编。
@@ -132,7 +147,7 @@ netstat -ano | findstr :3001
 python -m pytest -q
 ```
 
-看到 `Bot 已就绪` 即成功；当前离线测试为 `859 passed, 2 skipped`（M2.6-8 隔离分支复跑；Windows symlink 权限测试跳过（2 项））。用另一个 QQ 私聊机器人测试。
+看到 `Bot 已就绪` 即成功；当前开发分支离线测试为 `930 passed, 2 skipped`（M3-1 新增 71 项；两个 skipped 为 Windows symlink 权限测试）。运行实例仍未部署 M3-1。用另一个 QQ 私聊机器人测试。
 
 离线召回评测：
 
@@ -158,7 +173,7 @@ python -m scripts.eval_recall --db data/agent.db
 | M2 | 早报 + 睡前回顾 + 日记/梦 + 轻量数字生活 | 已部署（2026-12-19，正式库 v8；M2-1～M2-12 代码上线，早报真机验收完成，回顾/日记/梦/阅读待自然触发观察） |
 | M2.5 | 多模态图片 v1（入站）：图片理解/存储/进回顾 | 已部署并完成真机图片理解验收（2026-12-19，本地路径；媒体关联与图片事件通过；URL 路径待验） |
 | M2.6 | 工具调用 v1：备忘/提醒、检索、链接总结、新闻筛选 + 审计 | 已部署并完成真机验收（2026-12-19：备忘、提醒送达、链接总结、get_news 空结果→summarize_url、图片；search_* 与 get_news 命中路径未真机验） |
-| M3 | 记忆 v2：混合检索 + 50 问评测 + 消融 | 待开始 |
+| M3 | 记忆 v2：本地 embedding、混合检索、50 问评测、消融 | 进行中：M3-1 已在开发分支完成；M3-2 待开始，未部署 |
 | M4 | 调度可靠性 + 故障注入 + 监控/备份 | 待开始 |
 | M5 | 30 天常开实验 + 留存分析 + 简历材料 | 待开始（需常开主机） |
 
@@ -183,6 +198,8 @@ python -m scripts.eval_recall --db data/agent.db
 │  │  ├─ tooling.py         # 六工具注册表/循环工厂
 │  │  ├─ tool_events.py     # 成功动作事件与审计来源链
 │  │  ├─ memory.py          # 消息存储 / FTS + LIKE 检索 / 事件记录
+│  │  ├─ embedding_service.py # embedding 索引、检索与回填编排
+│  │  ├─ vector_store.py    # sqlite-vec 元数据与 KNN 存储
 │  │  ├─ events.py          # 日事件与去重（隔离分支）
 │  │  ├─ outbox.py          # 主动消息队列
 │  │  ├─ scheduler.py       # 调度与 job_runs
@@ -193,9 +210,9 @@ python -m scripts.eval_recall --db data/agent.db
 │  │  ├─ dreams.py          # 梦生成与校验（隔离分支）
 │  │  ├─ dream_commands.py  # /dream 只读查看（隔离分支）
 │  │  └─ agent.py           # 目标编排接口（契约）
-│  ├─ storage/              # db.py + migrations/001–008
+│  ├─ storage/              # db.py + migrations/001–009（正式库仍 v8）
 │  ├─ channels/             # QQ DTO/发送契约（未接管运行）
-│  ├─ providers/            # 新闻抓取 / JSON LLM / vision；私聊 LLM 仍在 src/llm/
+│  ├─ providers/            # 新闻 / JSON LLM / vision / 本地 BGE embeddings
 │  ├─ jobs/                 # morning / bedtime / daily_writing / reading / dreams
 │  ├─ llm/                  # 当前 LLM 客户端
 │  └─ utils/                # logger / napcat_sync

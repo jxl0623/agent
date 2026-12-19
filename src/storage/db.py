@@ -17,6 +17,7 @@ MIGRATIONS = {
     6: Path(__file__).parent / "migrations" / "006_dreams.sql",
     7: Path(__file__).parent / "migrations" / "007_media.sql",
     8: Path(__file__).parent / "migrations" / "008_reminders.sql",
+    9: Path(__file__).parent / "migrations" / "009_embeddings.sql",
 }
 LATEST_VERSION = max(MIGRATIONS)
 
@@ -39,10 +40,34 @@ def connect(path: Path | str | None = None) -> Connection:
         con.execute("PRAGMA foreign_keys = ON")
         con.execute("PRAGMA busy_timeout = 5000")
         con.execute("PRAGMA synchronous = NORMAL")
+        if con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='embedding_vectors'"
+        ).fetchone() is not None:
+            load_sqlite_vec(con)
     except Exception:
         con.close()
         raise
     return con
+
+
+def load_sqlite_vec(con: Connection) -> None:
+    try:
+        con.execute("SELECT vec_version()").fetchone()
+        return
+    except sqlite3.OperationalError:
+        pass
+    try:
+        import sqlite_vec
+
+        con.enable_load_extension(True)
+        sqlite_vec.load(con)
+    except Exception:
+        raise RuntimeError("sqlite_vec_unavailable") from None
+    finally:
+        try:
+            con.enable_load_extension(False)
+        except Exception:
+            pass
 
 
 def _versions(con: Connection) -> list[int]:
@@ -59,6 +84,8 @@ def _backup(con: Connection) -> Path:
 
 
 def _apply(con: Connection, version: int) -> None:
+    if version == 9:
+        load_sqlite_vec(con)
     sql = MIGRATIONS[version].read_text(encoding="utf-8")
     try:
         con.executescript(

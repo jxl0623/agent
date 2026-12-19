@@ -74,6 +74,10 @@ class Config:
             if item.strip()
         )
         self.media_allowed_roots = configured_roots or (default_media_root,)
+        self.embedding_model_path = Path(os.getenv(
+            "EMBEDDING_MODEL_PATH",
+            str(ROOT_DIR / "data" / "models" / "bge-small-zh-v1.5"),
+        ))
         self.media_daily_limit = int(os.getenv('MEDIA_DAILY_LIMIT', '20'))
         if self.media_daily_limit < 0:
             raise ValueError('MEDIA_DAILY_LIMIT must not be negative')

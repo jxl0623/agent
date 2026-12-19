@@ -176,7 +176,7 @@ migrate(con) -> int                        # schema_version，幂等
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
 - 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
-- 隔离开发分支当前为 migrations 001–008（schema v8）：008 新增 `reminders` 表；迁移及提醒创建、outbox 发送、状态联动仅在临时 SQLite 验证，尚未部署至正在验收的实例。007 将 `media` 改为 `UNIQUE(user_id, hash)` 并新增 `message_media`。正式库版本以只读核对为准。
+- 隔离开发分支当前为 migrations 001–009（schema v9）：009 新增 embeddings 元数据表与 sqlite-vec `vec0` 向量表；运行实例正式库仍为 schema v8，009 未部署。001–008 已随 2026-12-19 部署检查点进入正式库；正式库版本仍以只读核对为准。
 - 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
 
@@ -191,6 +191,8 @@ migrate(con) -> int                        # schema_version，幂等
 | `knowledge_notes` | 知识/笔记；`source_type/source_id` 指向 message/media/news |
 | `memos` | 备忘文本；目标不驱动提醒发送（提醒用 `reminders`） |
 | `reminders` | 提醒；`due_at`；`status ∈ {pending,sent,missed,cancelled,done}`；`idem_key`；`UNIQUE(user_id, idem_key)` |
+| `embeddings` | 向量元数据；用户、source type/id、模型、内容 SHA-256、时间；`UNIQUE(user_id, source_type, source_id, model)` |
+| `embedding_vectors` | sqlite-vec `vec0`；`float[512]` cosine 向量，rowid 与 `embeddings.id` 对齐 |
 | `news_items` | 新闻；`canonical_url UNIQUE` |
 | `daily_events` | 日事件；`ts` UTC + `date` 本地；`source_type/source_id`；`dedupe_key` + `UNIQUE(user_id, dedupe_key)` |
 | `daily_summaries` | 日总结；`UNIQUE(user_id, date)`；`source_event_ids` JSON |
@@ -202,7 +204,7 @@ migrate(con) -> int                        # schema_version，幂等
 | `daily_metrics` | 留存指标；`UNIQUE(date, user_id)`；`proactive_sent` 只计社交主动，提醒单独计数 |
 
 - M1 每日指标：`MemoryStore` 在消息写入的同一事务中，从保存的 messages 重算上海当日 user/assistant 数并 upsert，只更新消息字段，保留 commands 和其他指标；重复刷新不累加。只刷新触达日期，不批量回填过去日期；system 行、命令及命令回复不计聊天数。`ConversationService` 支持注入时钟，对话成功后按落库时间归日，LLM 失败不计数。
-- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离分支 schema 为 v8（001–008），每日其他指标业务仍未启用。
+- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离开发 schema 为 v9（001–009），正式库仍为 v8。
 - M2-7：`MemoryStore.record_event(...)` 保持 §3 接口，要求 UTC aware `occurred_at`；内部 `EventStore` 复用调用方事务，`for_date(user_id, day)` 按上海日期、用户查询。默认去重键为 `source_type:source_id:type`；无 source_id 必须显式传键，重复写保留首次内容并返回原 id。
 - migration 004 只新增 `daily_events.ts/dedupe_key`、唯一索引和 `knowledge_notes.source_type/source_id`；旧行未知时间、去重键与来源保持 NULL，不推测回填。所有新增事件由记录接口写入时间与非空键；本阶段不新增知识、备忘或媒体业务入口，也不追算历史事件。
 - 成功早报的每条新闻在 outbox sent、pushed_at、指标的同一事务记录事件，以 `outbox:{id}:news:{news_id}` 去重，允许同一新闻在不同自然日被真实分享。发送失败、过窗、dry-run 和无新闻兜底不记录新闻事件；远端已发送但本地事务失败保留 sending，不擅自重发。
@@ -212,12 +214,20 @@ migrate(con) -> int                        # schema_version，幂等
 - `MemoStore.add` 只写 `memos` 的 `user_id/content/created_at`；内容去首尾空白并限制为 1–500 字，`due_at` 保持 NULL、`status` 使用默认值，不写 deprecated 字段，也不创建事件或 outbox。v1 的 `memos.due_at/status` 已标记 deprecated，不再写入/读取。
 - migration 008 创建 `reminders`，包含用户、内容、UTC aware ISO `due_at`、状态、幂等键、创建/更新时间及可空 `sent_at`；状态限制为 `pending/sent/missed/cancelled/done`，并有 `UNIQUE(user_id, idem_key)` 与 `(user_id,status,due_at)` 索引。`ReminderStore.create` 将去首尾空白后的 content 与 UTC `due_at` 规范化后以 SHA-256 生成稳定 `idem_key`，在 `BEGIN IMMEDIATE` 中用 `ON CONFLICT DO NOTHING` 保证并发幂等；仅写入 pending、sent_at=NULL 的新行。`ReminderService` 负责把仍为 pending 的提醒入队为 `kind=reminder`，payload 为提醒文本和 reminder id，outbox 幂等键使用 `reminder_key(reminder_id, due_at)`；重复创建只复用已有 outbox。
 - `ReminderService.cancel/complete` 只允许 owner 作用于自己的提醒：pending 可变为 cancelled/done，sent 可变为 done；对应 outbox 为 pending/failed 时先取消，sending/sent 不静默覆盖，cancelled/done/missed 不再改变。`OutboxService` 在同一事务把 reminder outbox 的 sent 同步为 reminder sent，把 missed/skipped 同步为 reminder missed，并只更新仍为 pending 的 reminder；非法 payload 或缺失 reminder 行 no-op。4A 不接 outbox，4B 完成创建、发送和状态联动；不接最终聊天。
-- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries（M2-9）、006 dreams（M2-11）、007 media/message_media（M2.5-2）、008 reminders（M2.6-4A）；003–008 仅隔离/临时库验证。不要在已发布迁移上直接改。
+- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries、006 dreams、007 media/message_media、008 reminders、009 embeddings 元数据与 sqlite-vec `vec0` 向量表。001–008 已部署到正式库；009 仅在开发/临时库验证，未经 owner 批准不得应用到正式库。不要在已发布迁移上直接改。
 
 检索：
 
 - **v1**：FTS5 `trigram` + 最近时间；`len(query) < 3` 用 `LIKE '%…%' ESCAPE '\'`，并转义 `%`/`_`/`\`；≥3 字用 MATCH 短语。
-- **v2**：FTS + embeddings（`sqlite-vec` + BGE-small-zh）+ recency/importance/relevance；混合排序 + 评测。
+- **v2**：M3-1 已完成本地 embeddings 基础设施；M3-2 再实现 FTS + vector + recency/importance/relevance 混合排序和评测。
+
+M3-1 embeddings 契约：
+
+- `LocalBGEEmbeddingProvider` 固定 `BAAI/bge-small-zh-v1.5` revision `7999e1d3359715c523056ef9478215996d62a620`，使用本地 transformers + torch CPU，`local_files_only=True`；文档取 CLS 向量并 L2 归一化，query 前置“为这个句子生成表示以用于检索相关文章：”，维度固定 512。模型目录为 `data/models/bge-small-zh-v1.5`，不进入仓库；权重 SHA-256 为 `354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026`，config SHA-256 为 `3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a`。
+- migration 009 将可查询元数据放在普通表 `embeddings`，将 `float[512]` cosine 向量放在 `embedding_vectors` vec0 虚拟表；两者共享 id/rowid。写入、更新和删除在同一事务内完成；唯一键保证同一用户、来源、模型只保留一条。
+- `VectorStore` 每次独立连接并加载 sqlite-vec；校验用户、来源类型、来源 id、模型、aware 时间与有限 512 维向量。KNN 必须按 user/model 过滤，可选按 message/knowledge/memory 过滤；distance 升序，同距按 source type/id 保证确定性，禁止跨用户泄露。
+- `EmbeddingService` 以原始文本 UTF-8 SHA-256 判断内容是否变化；相同 model/hash 跳过 provider，变化时重新嵌入并幂等 upsert。backfill 只读取 messages、knowledge_notes、memory_items，只写 embeddings 两表；dry-run 不加载模型、不写库，force 才重做未变化项。回填脚本不自动迁移目标库，要求显式 `--db` 已为最新 schema（v9），否则拒绝执行。
+- M3-1 不改变现有 `search_memory`、`search_knowledge`、工具循环或聊天路径；`conversation_clear_after` 的 `/clear` 边界由 M3-2 检索层处理，索引层不删除清空前源数据。
 - **记忆分层**：核心记忆（常驻画像/偏好）vs 归档记忆（可检索历史）+ 压缩/驱逐。
 - **记忆操作**：add/search（v1）；update/delete/去重/冲突/作用域（M3）。
 - **provenance**：memory_items 关联 message/event/news；diaries/dreams/daily_summaries 通过 `source_event_ids` 关联 `daily_events`，再追到 message/media/news，避免无来源编造。
@@ -433,7 +443,7 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 | arXiv / Hugging Face | 论文 | arXiv 主源；HF 可选（镜像偏旧） |
 | 公司博客 | 新闻 | OpenAI/Anthropic/Google/Meta/DeepSeek/Qwen |
 | X | 前沿动态 | 增强源；访问不稳定 |
-| BGE-small-zh + sqlite-vec | 记忆 v2 | 本地 embedding |
+| BGE-small-zh-v1.5 + sqlite-vec 0.1.9 | 记忆 v2 | M3-1 已完成本地 CPU embedding 基础设施；未部署 |
 | Vision model / yyapi image input | 图片理解 | 需 spike；不支持则换 provider/本地 captioner |
 | yyapi tool calling | 工具调用 | 需 spike；不支持则 JSON action fallback |
 | httpx + trafilatura/readability | 链接正文提取 | 只做静态 HTML；不执行 JS；不绕付费墙 |

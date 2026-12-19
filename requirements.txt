@@ -30,3 +30,11 @@ aiohttp==3.14.5
 
 # 测试（M1 起测试随任务走）
 pytest==9.2.0
+
+# 本地 embeddings / sqlite-vec（M3-1）
+sqlite-vec==0.1.9
+transformers==5.27.1
+safetensors==0.8.0
+huggingface-hub==2.8.0
+tokenizers==0.23.3
+# 运行环境已预装 torch==2.14.1+cpu、numpy==2.5.4；不由本文件改动。

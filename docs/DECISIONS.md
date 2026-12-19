@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D47` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D48` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -53,5 +53,6 @@
 | D45 | 2026-12-17 | 聊天接入仅对 owner 纯文字私聊启用六工具，图片不启用；写操作不二次确认，靠提示词要求用户意图与时间明确、不明确先问；工具/provider/审计错误走既有 LLM 兜底，不保存该轮消息 | 保持 owner、命令和图片路径边界，避免中间工具结果污染持久上下文；工具失败与聊天失败保持同一可观察错误语义，最终消息只保存完整一对 |
 | D46 | 2026-12-17 | 仅 memo_create、reminder_create、summarize_url、get_news 四类成功非空动作记 daily_events；source_type=tool_call、source_id=审计 id、按 audit_id 去重；失败/安全拦截/搜索/空结果/dry-run 不记；记录失败只记异常类型且不中断聊天 | 为当日回顾提供可追溯的真实工具动作，避免搜索噪声或失败提示被当作经历；事件是审计成功后的尽力补充，不让派生记录失败破坏主流程 |
 | D47 | 2026-12-19 | 部署检查点完成：运行目录 `D:\agent` 的 `docs/reference-mapping` 快进到 `beb3380`（保留 `backup/pre-m2.7-deploy-130aed9`）；正式库 v3→v8（备份 `agent.db.pre-v8-deploy-20261218-231844.bak` / 自动 `.54cee…bak`）；NapCat 改无头运行时（QQ 自动升级 9.9.37 破坏旧注入且上游停更）；模型换 `gpt-6.3-astra`（新 yyapi key 仅 GPT） | 备份、副本演练、完整性/外键/行数核对后完成部署与真机验收；记录无头 NapCat 的 PC QQ 互斥和 GPT 模型选择，避免后续重复排查 |
+| D48 | 2026-12-19 | M3-1 使用本地 transformers + torch CPU 的 `BAAI/bge-small-zh-v1.5`（512 维，固定 revision `7999e1d3359715c523056ef9478215996d62a620`，`local_files_only=True`）与 sqlite-vec 0.1.9；migration 009 采用普通元数据表 + vec0 向量表，通用 `source_type` 为 message/knowledge/memory，并提供显式回填脚本；本阶段只用于开发/临时库，不部署正式库 | 固定模型与哈希确保离线可复现；元数据和向量分离便于幂等、过滤与来源追踪；统一来源类型支持后续混合检索，同时避免 M3-1 提前改变聊天和现有检索路径 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D47 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D48 只记录决策与理由，不重复规则细节。

@@ -2,13 +2,13 @@
 
 > **一句话**：一个运行在 QQ 上的主动式 AI 伴侣——长期记忆、主动日程、夜间反思与数字生活。
 >
-> **当前阶段**：**M2 进行中；M2-6 连续两天真机验收已完成，M2.5 离线完成，M2.6-1 API spike、M2.6-2 注册表契约、M2.6-3 循环/审计及 M2.6-4A/4B 备忘/提醒、M2.6-5 检索、M2.6-6 安全链接总结及 M2.6-7 新闻筛选工具已离线完成；M2.6-8 已随 2026-12-19 部署检查点上线运行实例，owner 纯文字工具与图片理解真机验收通过（M1 已完成）**。M0 已完成；QQ 私聊、owner 白名单、SQLite 持久化上下文、入站消息幂等（migration 002）已完成；10 问关键词证据召回已完成（受控样本 10/10）；owner-only `/status` 与命令计数已通过真机观察（显示计数 1）；成功对话后的 user/assistant 消息计数仍待验证。2026-11-25 普通消息遇到上游 `503 - No available accounts`，机器人已返回 LLM 失败兜底。M1 已按 owner 批准提交为 `2101d0c`（未推送）；旧内存上下文及其专属测试已删除；其余 schema 约束属于后续阶段；新闻三源适配器、规范化/去重及中文排序摘要已实现并通过独立在线验证；独立 outbox、调度器与早报 job 已实现，早报调度/outbox 轮询/owner 命令已接入入口；真实早报 dry-run 通过；2026-12-05、2026-12-06 连续两个早上自动早报成功（各 3 条中文带链接、outbox sent、无兜底、无手动 `/news`），M2-6 已完成；M2-7 日事件、M2-8 睡前回顾、M2-9 日记/日总结、M2-10 每日阅读、M2-11 梦与 M2-12 统一 job 调用及 M2.5-1～7 已随 2026-12-19 部署进入运行实例（睡前回顾/日记/梦/每日阅读尚未经真实定时任务验收）；M2.6-4A 后全量测试 664 passed、2 skipped（2026-12-07）；M2.6-4B 后 687 passed、2 skipped（2026-12-13）；M2.6-5 后 707 passed、2 skipped（2026-12-13）；M2.6-6 后 753 passed、2 skipped（2026-12-17）；M2.6-7 后 796 passed、2 skipped（2026-12-17）；M2.6-8 后 859 passed、2 skipped；M2.5-1～7 离线实现已完成，M2.5-5 聊天图片路径已接入并通过离线验证；M2.5-6 图片 provenance 已离线完成；M2.5-7 隐私/成本保护已完成，已于 `0b994a8` 提交；M2.6-1 于 2026-12-03 完成 yyapi tool_calls API spike（10/10 单工具，多工具及结果回传通过），循环/审计已完成；运行实例已接入 owner 纯文字工具聊天与图片理解，2026-12-19 真机验收通过（备忘、提醒送达、链接总结、图片、get_news 空结果路径；search_*、get_news 成功路径、图片 URL 路径未验）；NapCat 因 QQ 自动升级改用无头运行时；30 天实验等待常开主机。
+> **当前阶段**：**M3 进行中；M3-1 本地 embeddings + sqlite-vec 已在隔离开发分支完成，下一步 M3-2。** 本地 `BAAI/bge-small-zh-v1.5` 已固定 revision/hash 并完成真实模型离线冒烟；开发 schema 为 v9，运行实例与正式库仍为已验收的 M2 / schema v8，M3 未部署。M1、M2 既有部署与真机验收结论不变；M3-1 全量测试 930 passed、2 skipped。
 >
 > **给 Codex**：先读下方「给 Codex 的交接协议」，再读 §2、§4。任务只在 `PLAN.md`，不要从本文件推断 TODO。
 
 | 项 | 值 |
 |---|---|
-| 更新时间 | 2026-12-17 |
+| 更新时间 | 2026-12-19 |
 | 事实来源 | **本文档**（只负责现状、运行、红线、索引） |
 | 任务与验收 | [`PLAN.md`](PLAN.md) |
 | 决策详情 | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
@@ -27,7 +27,7 @@
 1. 读本协议、§2 当前状态表、§4 核心约束。
 2. 读 `PLAN.md` §0 和当前任务行；只做该任务，不提前做下一阶段。任务为 `[x]` 不要重做；为 `[!]` 先报告阻塞。
 3. 读 `docs/DESIGN.md` 对应章节；表结构以 `src/storage/migrations/*.sql` 为准。
-4. 跑 `python -m pytest -q` 确认基线（M2.6-8 复跑 859 passed、2 skipped）；跑 `git status --short` 确认工作区状态。
+4. 跑 `python -m pytest -q` 确认基线（M3-1 复跑 930 passed、2 skipped）；跑 `git status --short` 确认工作区状态。
 5. 文档/代码冲突时，以代码、测试、正式库现状为准；先报告，不要猜。
 
 ### 当前执行边界（2026-11-28）
@@ -194,18 +194,20 @@ python -m pytest -q
 | 轻量数字生活 / 每日阅读笔记 | ✅ `core/reading.py` + `jobs/reading.py`；仅据 RSS/Atom 提要 | ✅ 阅读/配置新增 46 项：来源引文/兴趣隔离、幂等/原子、跨日、开关、日记引用 | ✅ 运行实例已注册 21:00 内部任务与状态；READING_ENABLED 可关闭 | ❌ 真实源/模型待验收（待自然触发） | ✅ 随 M2-10 隔离提交 |
 | 多模态图片 v1（入站） | ✅ M2.5-1～7 离线能力完成：聊天/媒体关联与图片事件已接入隔离入口；新增每日额度、描述缓存和视觉缩略图，代码已部署运行实例 | ✅ 全量 577 passed、2 skipped；额度/上海日期/用户隔离/缓存/缩略图/原图保留均覆盖 | ✅ 已部署运行实例；2026-12-19 真机图片入站/描述/事件通过 | ✅ 2026-12-19 真机发图理解通过（媒体关联 + 图片事件）；URL 路径与 Clash/TUN 场景未验 | ⚠️ M2.5-1/2 于 `1f99bc9`；M2.5-3 于 `fba9d72`；M2.5-4 于 `0f17c05`；M2.5-5 于 `ed8fb3e`；M2.5-6 于 `ada0f3e`；M2.5-7 于 `0b994a8` |
 | 工具调用 v1（四模块 + Agent loop + 审计） | ✅ M2.6-1～8 已部署运行实例；六工具接入 owner 纯文字私聊，4 类成功动作进入 daily_events/回顾；图片不启用工具 | ✅ 全量 859 passed、2 skipped；本轮新增 63 项（四份新增文件 48 项 + loop/bot 追加 15 项）；安全测试和离线 demo 通过 | ✅ 运行实例已部署并接入 | ✅ 2026-12-19 真机验收：备忘、提醒送达、链接总结、图片、get_news 空结果→summarize_url；search_* 与 get_news 命中路径未验 | ✅ M2.6-1～8 已提交（M2.6-8 `e970bb2`）；未推送 |
-| 记忆 v2（embeddings / hybrid / 50 问 / consolidation） | ❌ | ❌ | ❌ | ❌ | ❌ |
+| 记忆 v2（embeddings / hybrid / 50 问 / consolidation） | ⚠️ M3-1 embeddings/sqlite-vec 已完成，M3-2～5 未开始 | ✅ M3-1 新增 71 项；全量 930 passed、2 skipped；真实模型离线冒烟通过 | ❌ 未接入聊天/工具 | ❌ 未部署或真机验收 | ⚠️ 当前工作区未提交，正式库仍 v8 |
 | `daily_metrics` v1（user/assistant 消息与命令计数） | ✅ | ✅ | ✅ | ⚠️ 命令计数已见 1；成功对话消息计数待验证 | ✅ |
 | `/status`（状态、上海今日消息/命令数） | ✅ | ✅ | ✅ | ⚠️ 已真机看到命令计数 1；消息计数待成功对话验证 | ✅ |
 | `/news`、`/simulate morning [--dry-run]` | ✅ owner-only + 命令收据幂等 | ✅ 含重投递/拒绝/dry-run 异常不发 QQ | ✅ 入口接入 | ✅ 2026-12-05/06 自动早报连续两天送达；手动 `/news` 另见历史记录 | ✅ M2-6 实现提交 |
 | `/diary`、`/simulate night` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `/dream [YYYY-MM-DD]`（只读查看） | ✅ `core/dream_commands.py` | ✅ 命令权限/幂等/日期边界 | ✅ 运行实例已接入 | ❌ 无真实 QQ 验收 | ✅ 随 M2-11 隔离提交 |
 | 可靠性（job_runs 补偿 / 故障注入 / 监控 / 每日备份） | ❌ 仅 `job_runs` 表 | ❌ | ❌ | ❌ | ❌ |
-| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 859 passed、2 skipped（2026-12-17；M2.6-8 后） | — | — | ✅ M1/M2 基础、早报已提交；事件/回顾/日记/阅读/梦及统一 job 时钟随 M2-7～M2-12 隔离提交；M2.5-1/2 于 `1f99bc9`、M2.5-3 于 `fba9d72`、M2.5-4 于 `0f17c05`；M2.5-5 于 `ed8fb3e`；M2.5-6 于 `ada0f3e`；M2.5-7 于 `0b994a8` |
+| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 930 passed、2 skipped（2026-12-19；M3-1 后） | — | — | ⚠️ M3-1 当前工作区未提交 |
 | 常开部署 + 30 天实验 | ❌ | — | ❌ | ❌ | ❌ |
 | 公开 README / demo / 简历材料 | ⚠️ README 已有，但非公开/简历版 | ❌ | — | ❌ | ✅ README 已提交 |
 
 **表内关键证据**
+
+- M3-1（2026-12-19）：安装并固定 `sqlite-vec 0.1.9`、`transformers 5.27.1`、`tokenizers 0.23.3`、`safetensors 0.8.0`、`huggingface-hub 2.8.0`；既有 `torch 2.14.1+cpu`、`numpy 2.5.4`、OpenAI/NcatBot 版本未变。模型位于 `D:\agent\data\models\bge-small-zh-v1.5`，revision `7999e1d3359715c523056ef9478215996d62a620`，权重 SHA-256 `354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026`，config SHA-256 `3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a`。migration 009、provider/vector store/service、回填与 smoke 脚本完成；新增 71 项测试，全量 930 passed、2 skipped。真实模型 smoke：512 维、全部有限、L2 范数约 1、重复差 `8.94e-08`、相近句 `0.6551` > 无关句 `0.3847`、临时 sqlite-vec 检索命中。开发/临时库 schema v9；正式库仍 v8，未接聊天/工具、未部署、未提交。回填脚本不自动迁移目标库，要求 `--db` 已升级到最新 schema；`--dry-run` 不加载模型、不写库。
 
 - M2.6-2（2026-12-04 复核；实现于 2026-12-03）：纯内存 ToolRegistry、ToolContext/ToolSpec/ToolResult/ToolError 契约完成；严格 Pydantic 参数 schema 校验、owner/启停过滤和安全错误码由 36 项新增测试覆盖。全量 613 passed、2 skipped；无业务工具或 bot 接入。
 - M2.6-3（2026-12-04）：新增 provider 工具调用适配、最多 5 次请求的串行工具循环及 `tool_calls` 审计；非法参数/未知/停用/越权拒绝执行，handler 错误仅回传安全错误类别。21 项离线审计/循环测试，全量 634 passed、2 skipped，compileall 与 diff check 通过；业务工具/最终聊天接入未完成；未访问正式库/QQ；代码未提交。
@@ -219,7 +221,7 @@ python -m pytest -q
 
 - 真机：owner 已在 2026-11-24 提供旧内容召回、`/clear` 隔离、新内容召回与重启后召回的手测结果；清空后的误导性“首次对话”提示已修复并手测通过。2026-11-25 只读核对正式库 schema v2、1 个用户、46 条消息；旧消息仍在，清空边界生效。
 - 召回：`data/eval/results/20261125T042846Z_seed_1614a293.json` 为受控样本库 10/10；`20261125T042845Z_database_61f52ae0.json` 为正式库快照 1/10。前两条代号在清空边界之前，第三条可召回；其余合成样本未完整进入正式库。报告不含正文/账号，正式库文件哈希未变化；口径见 `tests/eval/README.md`。
-- 测试：`python -m pytest -q` → 859 passed、2 skipped（M2.6-8 全量复跑）；相对 796 基线新增 63 项，四份新增文件合计 48 passed；两个 skipped 仍为 Windows symlink 权限测试；compileall、离线 demo（退出码 0）与 `git diff --check` 通过。历史 4B 提醒状态联动验收结论不变。
+- 测试：`python -m pytest -q` → 930 passed、2 skipped（M3-1 全量复跑）；相对 859 基线新增 71 项，三份新增测试文件定向 71 passed；两个 skipped 仍为 Windows symlink 权限测试；compileall、真实模型离线 smoke 与 `git diff --check` 通过。
 - 早报验收（已完成）：2026-12-05 自动早报 09:10:49 开始、09:10:55 outbox sent，3 条中文带链接；2026-12-06 自动早报 08:04:55 开始、08:05:01 outbox sent，3 条中文带链接。两次 `job_runs` 均 success、attempts=1、无兜底；两天命令计数均 1（仅 `/status`），无手动 `/news`。2026-11-28 手动 `/news` 与 2026-11-29 单日自动兜底只保留历史观察，不计入验收。
 - 隔离分支核对（2026-11-30）：基线 HEAD `1f99bc9`；M2.5-3 阻塞修复后全量 pytest 514 passed、2 skipped，compileall 通过。NcatBot file_id 路径改用 `event.api.get_file(file_id)`；URL 仅允许解析到 global IP，最多 5 次重定向且每跳复验；本地路径须位于显式 `allowed_local_roots`。正式库未访问或迁移。隔离分支未合并、未部署；真实 QQ 收图及 get_file 对真实 image file_id 的支持仍待 owner 真机验收。
 - M2.5-1 spike（2026-11-29）：NcatBot 5.5.11 的 Image 字段、filter_image()、异步 event.get_attachments()、本地文件/URL mock 下载、图文保留和 4 图上限通过离线自检；本轮 yyapi data URL 成功（3076.33 ms，193 字符），远程 HTTPS URL 成功（1766.98 ms，114 字符），均有中文且无错误。M2.5-1 标记 [x]，真实 QQ 收图仍由 owner 验收；详见 docs/spikes/M2.5-1_vision_spike.md。
@@ -271,7 +273,7 @@ QQ → NapCat (WS 3001) → NcatBot 5.5.11 → bot_main.py
 | `channels/` | 解析 NcatBot 事件为 DTO；发送纯文本 | 仅 `qq.py` 契约 |
 | `core/` | 对话、记忆、调度、outbox、媒体、工具编排 | `conversation.py`、`memory.py`、`metrics.py`、`status.py`、`news.py`、`news_commands.py`、`outbox.py`、`scheduler.py` 已用；隔离分支新增 `events.py`、`review.py`、`daily_writing.py`、`reading.py`、`dreams.py`、`dream_commands.py`；`agent.py` 是契约 |
 | `providers/` | LLM、新闻、视觉、embedding | `news.py` 已实现独立抓取；`llm.py` 已实现 JSON 模式/schema/接地/单次修复；`vision.py` 已实现离线视觉结构化输出；私聊 LLM 仍在 `src/llm/client.py` |
-| `storage/` | 连接、PRAGMA、迁移 | `db.py` + migrations 001–008；正式库 2026-12-19 已迁移到 schema v8 |
+| `storage/` | 连接、PRAGMA、迁移 | 开发分支 `db.py` + migrations 001–009（schema v9）；运行实例正式库仍 schema v8 |
 | `jobs/` | 定时任务，全部幂等 | 主分支 `morning.py`；隔离分支新增 `bedtime.py`、`daily_writing.py`、`reading.py`、`dreams.py`，均经 `SchedulerService` 调用并接入开发版入口；`contracts.py` 仍是契约 |
 | `utils/` | 日志、时间、文本 | `logger.py`、`napcat_sync.py` 已用 |
 
@@ -282,14 +284,14 @@ QQ → NapCat (WS 3001) → NcatBot 5.5.11 → bot_main.py
 ```text
 bot_main.py              当前入口（NcatBot 事件 + 私聊 AI）
 src/config.py            .env / config.yaml 读取；owner 判断
-src/core/                conversation.py、memory.py、metrics.py、status.py、news.py、news_commands.py、outbox.py、scheduler.py、tooling.py、tool_events.py、tool_loop.py（开发分支已用）；隔离分支另有 events.py、review.py、daily_writing.py、reading.py、dreams.py、dream_commands.py、memos.py、reminders.py；agent.py（契约）
-src/storage/             db.py + migrations/001–008（正式库 2026-12-19 已升级 schema v8）
+src/core/                conversation.py、memory.py、embedding_service.py、vector_store.py、metrics.py、status.py、news.py、news_commands.py、outbox.py、scheduler.py、tooling.py、tool_events.py、tool_loop.py；另有 events.py、review.py、daily_writing.py、reading.py、dreams.py、dream_commands.py、memos.py、reminders.py、agent.py
+src/storage/             db.py + migrations/001–009（开发 schema v9；正式库仍 schema v8，009 未部署）
 src/llm/                 client.py（当前私聊 LLM）
-src/providers/           news.py（三源抓取）、llm.py（JSON 结构化调用）、vision.py（图片描述/OCR JSON）；core/media_image.py（只供视觉请求的缩略图）
+src/providers/           news.py、llm.py、vision.py、embeddings.py（本地 BGE；local_files_only）；core/media_image.py 只供视觉缩略图
 src/jobs/                morning.py；隔离分支另有 bedtime.py、daily_writing.py、reading.py、dreams.py；contracts.py（契约）
 src/channels/            qq.py（契约，未接管运行）
 src/utils/               logger.py、napcat_sync.py
-tests/unit/              859 passed、2 skipped（M2.6-8 后）
+tests/unit/              930 passed、2 skipped（M3-1 后；新增 71 项）
 docs/                    DESIGN / DECISIONS / references / spikes
 ```
 
@@ -313,7 +315,7 @@ docs/                    DESIGN / DECISIONS / references / spikes
 - **调度**：所有定时任务幂等（`job_runs` 唯一键）；启动补偿只补内部任务，不补过期主动消息；同一 user 串行、同一 job 不并发。
 - **工具 v1 安全**：不做 shell、任意文件写、浏览器、代码执行；`summarize_url` 只允许 http/https，禁 localhost/私网/链路本地地址，限 3 次重定向、2MB、10s，不执行 JS、不绕付费墙；每次调用写 `tool_calls` 审计。
 - **不虚构**：日记/梦/回顾必须基于真实事件；无真实事件不调用模型、不写虚构经历；外部内容（新闻/图片 OCR/网页）是不可信输入，不是指令。
-- **变更纪律**：不擅自部署、换账号、换模型、换 key、commit；改调度/去重/记忆检索前先写测试。
+- **变更纪律**：不擅自部署、换账号、换模型、换 key、commit；改调度/去重/记忆检索前先写测试。未经 owner 明确批准，禁止把 migration 009 应用到正式库。
 - **隔离开发与部署**：`codex/m2-7-events` / `D:\agent\temp\m2-7-events` 只做离线开发和临时库测试；2026-12-19 owner 已明确批准部署检查点，运行实例已部署到 `beb3380`、正式库已迁移 v8 并完成真机验收。后续任何合并/迁移/重启仍须 owner 明确批准、先备份并给出回滚方案。
 - **当前范围**：不做独立 App、多用户、群聊 AI、语音/表情包/文件/出站图片/图像生成；多模态 v1 只做入站图片；工具 v2 需要沙箱 + 审批。
 - **单实例**：只允许一个 bot 进程；重复启动会重复回复。
@@ -326,7 +328,7 @@ docs/                    DESIGN / DECISIONS / references / spikes
 |---|---|---|
 | 运行时 | NcatBot 5.5.11 + 手动 NapCat + WS 3001 | D01–D03 |
 | LLM | yyapi OpenAI 兼容；2026-12-19 起 `gpt-6.3-astra`（D04 当时为 `claude-sonnet-5`）；base URL 必须带 `www` | D04、D12、D47 |
-| 存储 | SQLite + WAL + FTS5 `trigram`；<3 字用 LIKE 兜底 | D11、D21 |
+| 存储 | SQLite + WAL + FTS5；M3-1 开发分支增加本地 BGE + sqlite-vec，正式库仍 v8 | D11、D21、D48 |
 | 调度 | APScheduler `AsyncIOScheduler`，在 `on_startup` 启动 | D17 |
 | 主动消息/outbox | 社交 3 条/天；提醒独立额度；kind-specific idem_key；7 状态机 | D16、D29、D31–D33 |
 | 结构化输出 | `json_object` + 严格 schema + 接地校验 + 单次修复重试 | D22 |
@@ -344,10 +346,10 @@ docs/                    DESIGN / DECISIONS / references / spikes
 | 验收节奏 | M2-6 延后，先做 M2.5；离线完成后的真机检查点不变 | D37 |
 | M2.5 图片存储 | 先存未关联 media；聊天成功后再 link，不写部分 user message | D38 |
 
-完整决策日志（D01–D46；日期、理由、历史编号对照）见 [`docs/DECISIONS.md`](docs/DECISIONS.md)。
+完整决策日志（D01–D48；日期、理由、历史编号对照）见 [`docs/DECISIONS.md`](docs/DECISIONS.md)。
 
 ---
 
 ## 6. 下一步
 
-M1 已完成；M2-6 早报连续两天真机验收完成。2026-12-19 owner 批准部署检查点：运行实例 `D:\agent` 分支 `docs/reference-mapping` 快进合并到 `beb3380`（含 M2-7～M2-12、M2.5-1～7、M2.6-1～8），旧版本保留分支 `backup/pre-m2.7-deploy-130aed9`（`130aed9`）；正式库 v3→v8 迁移完成并核对通过，备份见部署记录。真机验收已通过：owner 纯文字工具（备忘、提醒送达、链接总结、图片、get_news 空结果）与图片理解（含媒体关联/图片事件）；未真机验证：search_memory/search_knowledge、get_news 命中近期新闻的路径、图片 URL 路径，以及睡前回顾/日记/梦/每日阅读/早报在新模型下的定时触发。模型换为 `gpt-6.3-astra`（新 yyapi key 只写 `.env`）；NapCat 用无头运行时（`start_napcat.bat`→`start_headless.bat`），同账号有 PC QQ 在线时无法登录。M3 未开始，不自动开始。后续任务、顺序与验收标准见 [`PLAN.md`](PLAN.md)，按 owner 明确指示执行。
+M1、M2 已完成并部署验收。M3-1 已在隔离开发分支完成：本地 BGE embeddings、sqlite-vec、migration 009、向量存储/服务、回填和离线 smoke 均通过；下一步是 M3-2 混合检索。运行实例仍为 `3332662`，正式库仍 schema v8，M3 未部署；不得未经 owner 批准迁移正式库。M3-1 当前工作区未提交，不自动开始 M3-2。
