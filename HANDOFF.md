@@ -2,7 +2,7 @@
 
 > **一句话**：一个运行在 QQ 上的主动式 AI 伴侣——长期记忆、主动日程、夜间反思与数字生活。
 >
-> **当前阶段**：**M4 隔离开发中；M4-1～M4-3 已完成，下一步 M4-4，但不要自动开始。** M4-3 已用离线确定性故障注入覆盖断网、超时、重复与跨天，并验证不重复发送、启动补偿和错误脱敏；未发现业务实现缺陷。开发 schema 仍为 v12，运行实例与正式库仍为 M2 / schema v8，migration 009–012 均未部署。全量测试 1158 passed、2 skipped；M4-3 未提交、未推送、未部署。
+> **当前阶段**：**M4 隔离开发中；M4-1～M4-3 已完成，下一步 M4-4，但不要自动开始。** M4-3 已用离线确定性故障注入覆盖断网、超时、重复与跨天，并验证不重复发送、启动补偿和错误脱敏；未发现业务实现缺陷。开发 schema 仍为 v12，运行实例与正式库仍为 M2 / schema v8，migration 009–012 均未部署。全量测试 1158 passed、2 skipped；M4-3 已提交 `f28ba88`（未推送），未部署。
 >
 > **给 Codex**：先读下方「给 Codex 的交接协议」，再读 §2、§4。任务只在 `PLAN.md`，不要从本文件推断 TODO。
 
@@ -200,8 +200,8 @@ python -m pytest -q
 | `/news`、`/simulate morning [--dry-run]` | ✅ owner-only + 命令收据幂等 | ✅ 含重投递/拒绝/dry-run 异常不发 QQ | ✅ 入口接入 | ✅ 2026-12-05/06 自动早报连续两天送达；手动 `/news` 另见历史记录 | ✅ M2-6 实现提交 |
 | `/diary`、`/simulate night` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `/dream [YYYY-MM-DD]`（只读查看） | ✅ `core/dream_commands.py` | ✅ 命令权限/幂等/日期边界 | ✅ 运行实例已接入 | ❌ 无真实 QQ 验收 | ✅ 随 M2-11 隔离提交 |
-| 可靠性（job_runs / outbox / 补偿 / 故障注入 / 监控 / 每日备份） | ⚠️ M4-1～3 已完成：认领/发送回收、启动内部补偿、四类故障注入；M4-4 未做 | ✅ M4-3 新增 11 项离线确定性测试，断言不重复发送、补偿正确、异常仅存类型 | ❌ 未部署 | ❌ 无真机验证 | ⚠️ 未发现业务缺陷；M4-3 未提交、未推送 |
-| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1158 passed、2 skipped（2026-12-20；M4-3 后） | — | — | ⚠️ M4-3 未提交、未推送 |
+| 可靠性（job_runs / outbox / 补偿 / 故障注入 / 监控 / 每日备份） | ⚠️ M4-1～3 已完成：认领/发送回收、启动内部补偿、四类故障注入；M4-4 未做 | ✅ M4-3 新增 11 项离线确定性测试，断言不重复发送、补偿正确、异常仅存类型 | ❌ 未部署 | ❌ 无真机验证 | ⚠️ 未发现业务缺陷；M4-3 已提交 `f28ba88`（未推送） |
+| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1158 passed、2 skipped（2026-12-20；M4-3 后） | — | — | ⚠️ M4-3 已提交 `f28ba88`（未推送） |
 | 常开部署 + 30 天实验 | ❌ | — | ❌ | ❌ | ❌ |
 | 公开 README / demo / 简历材料 | ⚠️ README 已有，但非公开/简历版 | ❌ | — | ❌ | ✅ README 已提交 |
 
@@ -213,7 +213,7 @@ python -m pytest -q
 
 - M4-2（2026-12-20）：`SchedulerService.recover_stale_runs()` 在启动阶段将所有遗留 running 原子更新为 `failed/StaleRunning`；`StartupCompensator` 随后只计算上海昨天，按 `daily_writing`、`daily_dream` 顺序经现有 `run_job` 补偿，已有 success/skipped 不重跑，failed 可重试，单任务异常隔离后继续。`bot_main.on_startup` 等待补偿完成再注册/启动调度器；不补早报、睡前回顾、提醒、share、proactive_chat、每日阅读或 memory_consolidation，不调用 outbox/send_text，不追补更早日期。新增 21 项离线测试，全量 1147 passed、2 skipped；无 migration，开发 schema 仍 v12；已提交 `54f35f5`（未推送），未部署。
 
-- M4-3（2026-12-20）：新增 `tests/unit/test_fault_injection.py` 的 11 项离线确定性故障注入测试。断网覆盖 outbox 连接失败后重试成功、三次失败终态，以及真实 DailyWritingJob/DreamJob 模型连接失败后次日补偿；超时覆盖发送中取消、299.999999/300 秒边界、提醒 missed/队列解阻和内部任务 TimeoutError 重试；重复覆盖同任务并发、QQ 文本/命令重投、连续启动补偿、并发重复入队/flush；跨天覆盖 UTC 表示的上海 00:05 启动、任务执行跨午夜、过期社交消息不补发和关闭夜间提醒顺延 08:00。逐项验证发送、产物、job_runs、outbox、指标和事件不重复，异常标记文本不入库。未发现业务实现缺陷，未改业务代码；全量 1158 passed、2 skipped；无 migration，schema v12；未提交、未推送、未部署。
+- M4-3（2026-12-20）：新增 `tests/unit/test_fault_injection.py` 的 11 项离线确定性故障注入测试。断网覆盖 outbox 连接失败后重试成功、三次失败终态，以及真实 DailyWritingJob/DreamJob 模型连接失败后次日补偿；超时覆盖发送中取消、299.999999/300 秒边界、提醒 missed/队列解阻和内部任务 TimeoutError 重试；重复覆盖同任务并发、QQ 文本/命令重投、连续启动补偿、并发重复入队/flush；跨天覆盖 UTC 表示的上海 00:05 启动、任务执行跨午夜、过期社交消息不补发和关闭夜间提醒顺延 08:00。逐项验证发送、产物、job_runs、outbox、指标和事件不重复，异常标记文本不入库。未发现业务实现缺陷，未改业务代码；全量 1158 passed、2 skipped；无 migration，schema v12；已提交 `f28ba88`（未推送），未部署。
 
 - M3-5（2026-12-20）：新增 migration 011 `memory_sources`（一条记忆可关联多个 daily_event，并保存逐字引文，不回填旧数据）、`MemorySource` 与 `MemoryManager.add(..., sources=...)` 的归属/引文/规范来源校验；created/superseded 同事务写来源，unchanged 追加新事件且不覆盖首次引文，update/概要/淡出保留来源，delete 显式清理。夜间整理把候选 quote 落库，ledger 与返回仍只含计数。新增只读 `provenance.py`，按 owner+scope 解析 memory_source 或 legacy link，沿 daily_event 与 knowledge 二级来源追到 message/media/news/knowledge/tool_call/memo/reminder，并提供不含正文/引文的 audit。新增 29 项离线测试，全量 1115 passed、2 skipped；开发 schema v11，未接聊天/工具/调度器/bot，未调用真实网络/LLM，未部署；已提交 `5fa6893`（未推送）。
 - M3-3（2026-12-19）：新增 `tests/eval/memory_v2_dataset.json`、`scripts/eval_memory_v2.py`、`tests/unit/test_memory_v2_eval.py`。数据集含 92 条全虚构文档、50 题（关键词 10、语义 15、短查询/知识/核心/时效/重要性各 5），digest `853dbed13a16e441df08da507e04a4bea7d5bc719e870f7a42b68f50fe26033e`；固定 `2026-01-01T00:00:00Z`，每次创建临时 schema v9 库并为两个虚构用户回填本地向量。真实命令 `python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"` 连续两次结果一致：fts accuracy@1/recall@1/3/5/MRR=`0.48/0.48/0.68/0.70/0.5850`，vector=`0.78/0.78/0.92/0.94/0.8483`，hybrid=`0.58/0.58/0.82/0.90/0.7167`；hybrid-minus-fts=`+0.10/+0.10/+0.14/+0.20/+0.1317`。三模式跨用户泄漏和清空边界违规均为 0；报告位于 `data/eval/results/20261219T135001Z_memory_v2_seed_1a7ee761.json` 与 `20261219T135254Z_memory_v2_seed_96ab5a3c.json`（gitignored）。新增 26 项测试，全量 1015 passed、2 skipped；未改权重、未接工具/聊天、未部署；已提交 `5646d0d`（未推送）。
@@ -368,4 +368,4 @@ docs/                    DESIGN / DECISIONS / references / spikes
 
 ## 6. 下一步
 
-M1、M2 已完成并部署验收，M3-1～M3-5、M4-1～M4-3 已在隔离开发分支完成。M4-3 已完成断网、超时、重复、跨天的离线确定性故障注入，未发现业务缺陷；开发 schema 仍 v12。下一步是 M4-4 监控 / 成本 / 每日备份，但不要自动开始。运行实例仍为 `3332662`，正式库仍 schema v8，migration 009–012 未部署；M4-3 未提交、未推送、未部署。
+M1、M2 已完成并部署验收，M3-1～M3-5、M4-1～M4-3 已在隔离开发分支完成。M4-3 已完成断网、超时、重复、跨天的离线确定性故障注入，未发现业务缺陷；开发 schema 仍 v12。下一步是 M4-4 监控 / 成本 / 每日备份，但不要自动开始。运行实例仍为 `3332662`，正式库仍 schema v8，migration 009–012 未部署；M4-3 已提交 `f28ba88`（未推送），未部署。
