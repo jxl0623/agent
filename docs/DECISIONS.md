@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D53` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D54` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -62,4 +62,6 @@
 
 | D53 | 2026-12-20 | M4-1 删除调度器对全表 `job_runs.status=running` 的检查，只保留 `(job,run_date)` 原子认领与同进程 `_owner_lock`；migration 012 为 outbox 增加 `sending_since`，非 dry-run flush 将无有效时间戳或满 5 分钟的 sending 回收为终态 `failed/attempts=3/StaleSending`，提醒同步 missed，结果未知不重发；本阶段不做启动补偿、自动调度重试、故障注入、监控或部署 | 全局 running 锁会让一个任务或崩溃遗留行阻塞所有其他任务；按唯一键认领保留同任务幂等并允许不同实例执行不同任务。发送中断无法确定远端结果，选择超时终态而非重发可避免重复消息，同时解除同用户队列阻塞；完整崩溃恢复留给 M4-2 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D53 只记录决策与理由，不重复规则细节。
+| D54 | 2026-12-20 | M4-2 在 bot 启动阶段先把所有遗留 `job_runs.running` 回收为 `failed/StaleRunning`，再仅按上海昨天一天依次经 `run_job` 补偿 `daily_writing`、`daily_dream`；单任务失败仅记录异常类型并继续，不补早报、睡前回顾、提醒、阅读、记忆整理或任何主动消息；不新增 migration，schema 保持 v12，不部署 | 硬退出后的 running 必须先转为可重试状态，才能恢复同一任务；只补昨天的内部产物可覆盖最常见的跨午夜关机场景，同时避免回放过期主动消息或无限追补历史。复用现有 job_runs 幂等与业务 job 的来源校验，减少新状态和重复发送风险 |
+
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D54 只记录决策与理由，不重复规则细节。

@@ -14,6 +14,9 @@ from src.jobs.contracts import Job
 from src.storage.db import connect
 
 
+STALE_RUNNING_ERROR = 'StaleRunning'
+
+
 @dataclass(frozen=True)
 class DailyWindow:
     start: time
@@ -90,6 +93,17 @@ class SchedulerService:
             return await self.run_job(job_id, func, run_date, window=window)
 
         return self.scheduler.add_job(dispatch, trigger, id=job_id, **kwargs)
+
+    def recover_stale_runs(self, now: datetime | None = None) -> int:
+        current = now if now is not None else self.clock()
+        finished_at = utc_text(current)
+        with closing(connect(self.db_path)) as con, con:
+            con.execute('BEGIN IMMEDIATE')
+            updated = con.execute(
+                "UPDATE job_runs SET status='failed',finished_at=?,error=? WHERE status='running'",
+                (finished_at, STALE_RUNNING_ERROR),
+            )
+            return updated.rowcount
 
     def _claim(self, job_id: str, run_date: date, now: datetime, allowed: bool) -> bool:
         with closing(connect(self.db_path)) as con, con:

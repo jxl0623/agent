@@ -22,6 +22,7 @@ from src.core.memory import DuplicateMessage
 from src.core.metrics import SHANGHAI
 from src.core.status import StatusService
 from src.core.scheduler import SchedulerService
+from src.core.startup import StartupCompensator
 from src.core.outbox import OutboxService
 from src.core.tooling import build_tool_loop
 from src.core.tool_loop import ToolLoopError
@@ -65,6 +66,12 @@ HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮�
 async def on_startup():
     if scheduler_service is None:
         raise RuntimeError("scheduler is not initialized")
+    internal_jobs = []
+    if daily_writing_job is not None:
+        internal_jobs.append(('daily_writing', daily_writing_job))
+    if dream_job is not None:
+        internal_jobs.append(('daily_dream', dream_job))
+    await StartupCompensator(scheduler_service, internal_jobs).run()
     if morning_job is not None:
         async def scheduled_morning(*, now, dry_run):
             await morning_job(now=now, dry_run=dry_run)

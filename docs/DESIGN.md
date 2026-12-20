@@ -357,10 +357,10 @@ M1 召回验收：
 - `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 开发版增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。运行实例仍固定于 `130aed9`，M2-10 开发版增加可关闭的 21:00 阅读任务及下次阅读状态；共享原有 outbox 轮询，不增加发送器。M2-11 增加 23:45 内部梦任务及下次梦境状态，不增加发送器；M2-12 所有 job 统一支持 `now`/`dry_run`，窗口 job 将 SchedulerService 时钟透传给业务 job；人工外发仍只用 `/news`，无新增模拟发送命令。未部署 M2-7～M2-12。
 - APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
 - `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
-- 单进程内由 `_owner_lock` 保证 owner 任务串行；跨任务串行依赖单进程单实例运行约定。SQLite 在线程中运行，`BEGIN IMMEDIATE` 只按 `(job,run_date)` 原子认领：同一键 running/success/skipped 不重跑，failed 可由再次触发重新认领；其他任务的 running 行不再阻挡当前任务。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。硬退出后的同键 running 恢复留给 M4-2。
+- 单进程内由 `_owner_lock` 保证 owner 任务串行；跨任务串行依赖单进程单实例运行约定。SQLite 在线程中运行，`BEGIN IMMEDIATE` 只按 `(job,run_date)` 原子认领：同一键 running/success/skipped 不重跑，failed 可由再次触发重新认领；其他任务的 running 行不再阻挡当前任务。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。启动阶段由 M4-2 将硬退出遗留的 running 统一回收为 failed/`StaleRunning`，使同键可按原 failed 规则重跑。
 
 - `job_runs` 唯一键 `(job, run_date)`；状态 running/success/failed/skipped。
-- M4-2 目标：启动时检查昨天的夜间任务；未完成则补做内部整理，不补发过期主动消息。M4-1 尚未实现此项。
+- M4-2 已实现：启动时先回收遗留 running，再只检查并补做上海昨天的内部日记/日总结与梦；不补发过期主动消息。
 - 早报/回顾仅在窗口内发送；窗口外 outbox 标 `missed`，不重发。
 - outbox 按 HANDOFF §4 契约：kind-specific `idem_key`、7 状态机、社交/提醒分额度；发送前只认领到期的 `pending` 或未耗尽尝试次数的 `failed` 行；所有策略在认领事务内复查。
 - 安静时段：社交类不发送；提醒例外/关闭时顺延见 HANDOFF §4。
@@ -369,10 +369,19 @@ M1 召回验收：
 
 #### M4-1 可靠性契约
 
-- 调度器不再查询全表是否存在 running。每次只在 `BEGIN IMMEDIATE` 中认领唯一键 `(job,run_date)`：既有非 failed 行原样保留并返回不执行，failed 可由再次触发重跑，窗口外仍写 skipped。同一 SchedulerService 内的跨任务串行由 `_owner_lock` 保证；多个实例的不同任务允许并行，同一键仍只能成功认领一次。单实例是运行约定，进程崩溃遗留 running 的恢复留给 M4-2。
+- 调度器不再查询全表是否存在 running。每次只在 `BEGIN IMMEDIATE` 中认领唯一键 `(job,run_date)`：既有非 failed 行原样保留并返回不执行，failed 可由再次触发重跑，窗口外仍写 skipped。同一 SchedulerService 内的跨任务串行由 `_owner_lock` 保证；多个实例的不同任务允许并行，同一键仍只能成功认领一次。单实例是运行约定；进程崩溃遗留 running 由 M4-2 在启动阶段统一回收。
 - migration 012 只为 outbox 增加可空 `sending_since`，旧行保留，旧 sending 因时间戳为 NULL 在首次非 dry-run flush 时视为超时。认领到 sending 时写同一次 aware UTC 时间；sent、已知 failed、取消 pending/failed 时清空。
 - 每次非 dry-run flush 先在一个 `BEGIN IMMEDIATE` 事务中扫描 sending。`sending_since` 为 NULL、空、无法解析、无时区，或已满 300 秒时，更新为 `failed`、`attempts=3`、`last_error=StaleSending` 并清空时间戳；299.999999 秒仍不回收。该状态是结果未知的终态，不自动重发，也不调用 sent 流程，不写 pushed_at、daily_events 或 proactive_sent。
 - stale reminder 只把仍 pending 的 reminder 同步为 missed；回收后同用户其他 pending 项可在同次或后续 flush 继续发送。dry-run 直接返回 0，既不回收也不发送。outbox 已知发送失败仍按原规则由轮询重试；调度器 failed 仍只在再次触发时重跑，本阶段没有新增自动调度重试。
+
+#### M4-2 启动补偿契约
+
+- `SchedulerService.recover_stale_runs()` 只在启动阶段调用：用 aware 时钟在单个 `BEGIN IMMEDIATE` 事务中把所有遗留 running 更新为 failed，写 `finished_at` 与错误类型 `StaleRunning`；success/failed/skipped 不变，重复调用返回 0。该调用假设当前进程尚未执行任务。
+- `StartupCompensator` 先回收 running，再以本次启动时钟计算上海昨天，仅按固定顺序补偿 `daily_writing`、`daily_dream`。两项都经现有 `run_job(job_id, ..., run_date=昨天)` 认领，因此已有 success/skipped 不重跑，failed（含刚回收的 StaleRunning）可重跑；只补一天，不追补更早日期，也不为今天预建回执。
+- 补偿调用业务 job 时固定 `dry_run=False` 并显式传昨天的 `run_date`。单项抛出 `Exception` 时 job_runs 仅保存异常类型，返回 outcome=failed 并继续下一项；取消与其他 `BaseException` 不吞。无事件时业务 job 返回 None，任务回执仍为 success且不调用模型。
+- composition root 在注册 Cron 和启动 APScheduler 之前等待补偿完成。补偿列表只含日记/日总结和梦，不含早报、睡前回顾、提醒、share、proactive_chat、每日阅读或 memory_consolidation；不调用 outbox/send_text，不补过期主动消息。每日阅读仍仅按原 21:00 调度或显式手动调用。
+- 即使内部任务列表为空也先执行 running 回收。返回值固定为日期、回收数量和按传入顺序排列的 outcomes；outcome 仅为 success/skipped/failed，不包含异常文本、正文或主动消息内容。
+- 本阶段不新增 migration，schema 保持 v12；不改变 outbox 规则、业务 job 签名或定时触发器，也不执行 M4-3 故障注入与 M4-4 监控/备份。仅启动时执行一次，未部署。
 
 ### 5.7 工具循环（v1）
 
@@ -409,7 +418,7 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 
 ### 5.8 每日阅读与兴趣选择 v0（M2-10）
 
-- 仅在隔离开发版实现，未部署。`READING_ENABLED` 默认 true、使用现有配置 bool 校验；false 时不注册 21:00 Cron，直接调用（含 dry-run）也不访问库/网络/模型。不增加 QQ 命令、发送、依赖或迁移。
+- 仅在隔离开发版实现，未部署。`READING_ENABLED` 默认 true、使用现有配置 bool 校验；false 时不注册 21:00 Cron，直接调用（含 dry-run）也不访问库/网络/模型。不增加 QQ 命令、发送、依赖或迁移；M4-2 启动补偿不包含每日阅读。
 - 21:00 上海时间运行内部 `ReadingJob`，复用新闻三源 `fetch_all`，仅阅读 RSS/Atom 标题与提要，不抓取正文、不声称读过全文。新闻 48 小时、论文 72 小时内且非未来/有时间/非空提要才入选；无合格材料不调用模型、不写假笔记。全源失败直接抛错；部分源失败使用现有抓取器返回的成功材料。无材料正常结束后当日不自动重跑。
 - 兴趣只读 owner 的 `interests.topic`；无已有兴趣时使用明确的初始选项 AI研究/Agent/模型能力/实际应用，而非推断用户兴趣。提示模型从给定 topic 与 URL 中选一条并输出中文笔记；代码校验笔记为 20–600 字符、逐字源提要引文不超过 200 字符，以及 topic/URL/引文及笔记中 `「引文」`，不单独检测中文语种，非法输出仅修复一次，仍失败原样抛出，不拼接降级笔记。
 - 同一写事务保存来源 news 行（canonical_url 冲突不覆盖早报摘要/score/pushed_at）、`knowledge_notes`、`type=reading` 事件及兴趣 `last_explored`。知识 raw 保存完整候选 JSON 快照，summary 为阅读笔记，来源为 `news`/news_id；事件来源为 `knowledge`/note_id，形成事件 → 知识笔记/源快照 → 新闻的来源链。现有 curiosity/proficiency 不修改，新兴趣不虚构评分。
@@ -420,7 +429,7 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 
 ### 5.9 AI 梦与只读查看（M2-11）
 
-- 仅隔离开发版实现，未部署。上海时间 23:45 注册 `daily_dream`，不发送、不入 outbox，也不把梦当作真实事件回写 `daily_events`。不自动开机补偿；直接调用支持 `now`/`dry_run`/过去的 `run_date`，不限制手动调用时段。
+- 仅隔离开发版实现，未部署。上海时间 23:45 注册 `daily_dream`，不发送、不入 outbox，也不把梦当作真实事件回写 `daily_events`。M4-2 启动时仅在昨天未完成时补偿该内部任务；直接调用仍支持 `now`/`dry_run`/过去的 `run_date`，不限制手动调用时段。
 - 只读取 owner 对应上海日期、带时间且不晚于调用起始时钟的事件；无事件不调用模型、不写梦。生成跨午夜仍归开始日期；显式过去日期可补内部记录，未来日期/无时区时钟报错。
 - 结构化输出 `content` 与非空 `evidence[{event_id,quote}]`，复用既有引文模型。事件 ID 必须来自输入且不重复，引文必须逐字来自对应事件并以 `「引文」` 出现在正文。提示将原始记录与虚构意象区分，不推断用户真实经历或心情；正文统一加 `AI 梦境（虚构重组，不代表真实经历）`。非法输出仅修复一次，仍失败抛错。
 - 006 新增 `dreams.source_event_ids` 和 `(user_id,date)` 唯一索引。`BEGIN IMMEDIATE` 内复查已有梦并重新校验当前来源，再写 content 与 JSON 事件 ID；并发/重启重跑保留首次完整记录，可能重复调用模型。dry-run 重新生成预览但不写库；不提供覆盖历史梦的入口。
