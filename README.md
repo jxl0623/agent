@@ -2,7 +2,7 @@
 
 > 一个运行在 QQ 上的主动式 AI 伴侣：长期记忆、主动日程、夜间反思与数字生活。
 
-**当前状态：M2 已在运行实例完成部署与真机验收；M3-1～M3-5、M4-1～M4-2 已在隔离开发分支完成。** 开发 schema 仍为 v12，正式库仍为 schema v8；migration 009–012 尚未部署。M4-2 已完成启动 running 回收与上海昨天内部任务补偿；已提交 `54f35f5`（未推送），未部署。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
+**当前状态：M2 已在运行实例完成部署与真机验收；M3-1～M3-5、M4-1～M4-3 已在隔离开发分支完成。** 开发 schema 仍为 v12，正式库仍为 schema v8；migration 009–012 尚未部署。M4-3 已完成断网、超时、重复、跨天的离线确定性故障注入，未发现业务实现缺陷；未提交、未推送、未部署。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
 
 ---
 
@@ -27,7 +27,7 @@
 - **已完成真机验收**：新闻抓取/去重/摘要 → news_items → outbox → owner QQ；`/news`、`/simulate morning [--dry-run]`。2026-12-05、2026-12-06 连续两个早上自动早报成功，各 3 条中文带链接，outbox 均 sent、无兜底、无手动 `/news`。
 - **调度器已接入生命周期**：窗口/jitter、job_runs 幂等；已注册早报与 30 秒 outbox 轮询；`/status` 显示实际启用状态与下次早报。
 - **日事件与夜间功能**：日事件与知识来源追溯（schema v8）；睡前回顾引用 2–3 条 owner 当日原始事件、提出 1–2 个回忆问题，经 outbox 幂等发送；少于两条有效事件不发送。睡前回顾 32 项、日记/日总结 45 项本地测试通过；后者 23:30 内部生成、200–400 字 AI 第一人称、来源引文可追溯，不主动发送；每日阅读 21:00 从三源提要选一条、记录兴趣与可追溯笔记，进入当日日记；READING_ENABLED=false 可关闭。阅读/配置新增 46 项测试通过；梦在 23:45 基于当日事件虚构重组，明确标注并保存来源，`/dream [YYYY-MM-DD]` 仅 owner 私聊查看，新增 53 项测试通过。M2-12 已统一 `now`/`dry_run` 调用；M2.5-1 已验证 yyapi data URL 与远程 HTTPS URL 图片输入，M2.5-2 已完成 media 存储；M2.5-3 入站解析/下载、M2.5-4 视觉 provider 与 M2.5-5 图片聊天接入均已离线验证；M2.5-5 新增 18 项测试，M2.5-6 新增 7 项测试；M2.5-7 新增 20 项测试（额度、媒体缓存、降采样）；当时全量 577 passed、2 skipped（2026-12-02）。2026-12-19 已部署运行实例并完成图片理解真机验收（NapCat 本地路径）；图片 URL 路径仍待验收。
-- **下一步**：M4-3 故障注入测试，但不要自动开始。M4-1 已完成调度器/outbox 可靠性，M4-2 已完成启动 running 回收与上海昨天的日记/日总结、梦补偿；不补主动消息。运行实例和正式库保持 M2 / schema v8，未经 owner 批准不得应用 migration 009/010/011/012。
+- **下一步**：M4-4 监控 / 成本 / 每日备份，但不要自动开始。M4-1～M4-3 已完成调度/outbox、启动补偿和四类故障注入；不补主动消息。运行实例和正式库保持 M2 / schema v8，未经 owner 批准不得应用 migration 009/010/011/012。
 - **工具离线完成**：M2.6-1～8 已完成六工具及 owner 纯文字聊天接入、审计、四类成功动作进入 daily_events/回顾、安全测试和离线 demo；图片不启用工具。M2.6-8 已于 `e970bb2` 提交；全量 859 passed、2 skipped（新增 63 项，四份新增文件 48 项）；compileall、demo 和 diff check 通过。2026-12-19 已部署并经真实 QQ/LLM 验收（范围见 HANDOFF 部署记录）。
 
 ---
@@ -92,6 +92,12 @@ SchedulerService 已删除全表 running 锁，只按 `(job,run_date)` 在 `BEGI
 `SchedulerService.recover_stale_runs()` 在启动阶段把崩溃遗留的所有 running 原子更新为 `failed/StaleRunning`，保留其他终态；随后 `StartupCompensator` 只计算上海昨天，并按 `daily_writing`、`daily_dream` 顺序经现有 `run_job` 补偿。已有 success/skipped 不重跑，failed 可重试；单项异常仅记录类型并继续下一项，无事件时不调用模型但回执为 success。
 
 `bot_main.on_startup` 会等待补偿完成后再注册并启动调度器。补偿不包含早报、睡前回顾、提醒、share、proactive_chat、每日阅读或 memory_consolidation，不调用 outbox/send_text，不追补更早日期，也不为今天预建回执。本轮新增 21 项离线测试，全量 `1147 passed, 2 skipped`；无 migration，开发 schema 仍 v12；已提交 `54f35f5`（未推送），未部署。
+
+## M4-3 离线故障注入
+
+新增 11 项确定性故障注入测试：断网覆盖 outbox 失败重试、三次终态和内部任务连接失败后的次日补偿；超时覆盖发送取消、300 秒 stale 回收和内部任务 TimeoutError；重复覆盖调度认领、QQ 文本/命令、连续启动补偿、idem_key 与并发 flush；跨天覆盖上海日界线、UTC 00:05、任务执行跨午夜、过期主动消息不补发和夜间提醒顺延。
+
+测试同时核对发送次数、attempts/终态、job_runs、日记/总结/梦、指标、事件和 pushed_at，确保不重复发送、补偿日期正确，注入异常文本不入库。全部使用临时 SQLite、假发送器/假 LLM、事件和注入时钟，不访问真实网络/LLM/QQ；未发现业务实现缺陷，未改业务代码。全量 `1158 passed, 2 skipped`；无 migration，schema 仍 v12；未提交、未推送、未部署。
 
 ## 目标架构
 
@@ -183,7 +189,7 @@ netstat -ano | findstr :3001
 python -m pytest -q
 ```
 
-看到 `Bot 已就绪` 即成功；当前开发分支离线测试为 `1147 passed, 2 skipped`（M4-2 新增 21 项；两个 skipped 为 Windows symlink 权限测试）。运行实例仍未部署 M3 与 M4。用另一个 QQ 私聊机器人测试。
+看到 `Bot 已就绪` 即成功；当前开发分支离线测试为 `1158 passed, 2 skipped`（M4-3 新增 11 项；两个 skipped 为 Windows symlink 权限测试）。运行实例仍未部署 M3 与 M4。用另一个 QQ 私聊机器人测试。
 
 离线召回评测：
 
@@ -211,7 +217,7 @@ python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-s
 | M2.5 | 多模态图片 v1（入站）：图片理解/存储/进回顾 | 已部署并完成真机图片理解验收（2026-12-19，本地路径；媒体关联与图片事件通过；URL 路径待验） |
 | M2.6 | 工具调用 v1：备忘/提醒、检索、链接总结、新闻筛选 + 审计 | 已部署并完成真机验收（2026-12-19：备忘、提醒送达、链接总结、get_news 空结果→summarize_url、图片；search_* 与 get_news 命中路径未真机验） |
 | M3 | 记忆 v2：本地 embedding、混合检索、50 问评测、夜间整理/保留、provenance | 开发完成：M3-1～M3-5 已完成，schema v11；未部署，M3-5 已提交 `5fa6893`（未推送） |
-| M4 | 调度可靠性 + 故障注入 + 监控/备份 | 进行中：M4-1～M4-2 已完成（M4-2 已提交 `54f35f5`，未推送），开发 schema v12；未部署；下一步 M4-3 |
+| M4 | 调度可靠性 + 故障注入 + 监控/备份 | 进行中：M4-1～M4-3 已完成，开发 schema v12；M4-3 未提交、未推送、未部署；下一步 M4-4 |
 | M5 | 30 天常开实验 + 留存分析 + 简历材料 | 待开始（需常开主机） |
 
 > 30 天实验暂缓：当前本地开发；M2.5 多模态 v1 + M2.6 工具调用 v1 完成后，等待 owner 提供常开主机再开始计时。

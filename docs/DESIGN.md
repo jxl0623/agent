@@ -381,7 +381,15 @@ M1 召回验收：
 - 补偿调用业务 job 时固定 `dry_run=False` 并显式传昨天的 `run_date`。单项抛出 `Exception` 时 job_runs 仅保存异常类型，返回 outcome=failed 并继续下一项；取消与其他 `BaseException` 不吞。无事件时业务 job 返回 None，任务回执仍为 success且不调用模型。
 - composition root 在注册 Cron 和启动 APScheduler 之前等待补偿完成。补偿列表只含日记/日总结和梦，不含早报、睡前回顾、提醒、share、proactive_chat、每日阅读或 memory_consolidation；不调用 outbox/send_text，不补过期主动消息。每日阅读仍仅按原 21:00 调度或显式手动调用。
 - 即使内部任务列表为空也先执行 running 回收。返回值固定为日期、回收数量和按传入顺序排列的 outcomes；outcome 仅为 success/skipped/failed，不包含异常文本、正文或主动消息内容。
-- 本阶段不新增 migration，schema 保持 v12；不改变 outbox 规则、业务 job 签名或定时触发器，也不执行 M4-3 故障注入与 M4-4 监控/备份。仅启动时执行一次，未部署。
+- 本阶段不新增 migration，schema 保持 v12；不改变 outbox 规则、业务 job 签名或定时触发器，也不执行 M4-4 监控/备份。仅启动时执行一次，未部署。
+
+#### M4-3 故障注入契约
+
+- 故障注入固定覆盖四类：断网验证 outbox 失败重试/三次终态和内部任务模型连接失败后的启动补偿；超时验证发送取消后保留 sending、300 秒 stale 回收及内部任务 TimeoutError 重试；重复验证调度认领、QQ 入站/命令收据、启动补偿、outbox idem_key 与并发 flush；跨天验证上海日界线、UTC 表示、任务执行跨午夜、主动消息过期和提醒顺延。
+- 断言口径同时检查远端/假发送器调用次数、outbox 行数/attempts/终态、job_runs 唯一回执、日记/总结/梦唯一产物、daily_metrics/daily_events/pushed_at 副作用及补偿日期。失败只允许异常类型进入数据库；注入的唯一标记文本不得进入数据库或返回结果。
+- 测试必须完全离线、确定性：只使用临时 SQLite、假发送器/假 LLM、注入时钟和 asyncio 事件；网络协议场景只允许本地回环。取消/超时使用事件或毫秒级等待，300 秒边界通过注入时钟验证，不真实等待，不访问 QQ、真实 LLM、真实源或本地 BGE。
+- 默认只新增测试，不改变业务行为、公开接口、状态枚举或 schema。只有测试证明现有实现明确违反 HANDOFF §4 或 M4-1/M4-2 契约时，才允许最小代码修复并同步对应契约；涉及设计、接口或 migration 变化时停止实现并上报。本轮未发现实现缺陷，未改业务代码。
+- M4-3 不新增 migration，开发 schema 保持 v12，不部署；监控、成本和每日备份属于 M4-4。
 
 ### 5.7 工具循环（v1）
 
