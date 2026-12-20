@@ -2,7 +2,7 @@
 
 > 一个运行在 QQ 上的主动式 AI 伴侣：长期记忆、主动日程、夜间反思与数字生活。
 
-**当前状态：M2 已在运行实例完成部署与真机验收；M3-1～M3-5、M4-1～M4-2 已在隔离开发分支完成。** 开发 schema 仍为 v12，正式库仍为 schema v8；migration 009–012 尚未部署。M4-2 已完成启动 running 回收与上海昨天内部任务补偿；未提交、未推送、未部署。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
+**当前状态：M2 已在运行实例完成部署与真机验收；M3-1～M3-5、M4-1～M4-2 已在隔离开发分支完成。** 开发 schema 仍为 v12，正式库仍为 schema v8；migration 009–012 尚未部署。M4-2 已完成启动 running 回收与上海昨天内部任务补偿；已提交 `54f35f5`（未推送），未部署。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
 
 ---
 
@@ -91,7 +91,7 @@ SchedulerService 已删除全表 running 锁，只按 `(job,run_date)` 在 `BEGI
 
 `SchedulerService.recover_stale_runs()` 在启动阶段把崩溃遗留的所有 running 原子更新为 `failed/StaleRunning`，保留其他终态；随后 `StartupCompensator` 只计算上海昨天，并按 `daily_writing`、`daily_dream` 顺序经现有 `run_job` 补偿。已有 success/skipped 不重跑，failed 可重试；单项异常仅记录类型并继续下一项，无事件时不调用模型但回执为 success。
 
-`bot_main.on_startup` 会等待补偿完成后再注册并启动调度器。补偿不包含早报、睡前回顾、提醒、share、proactive_chat、每日阅读或 memory_consolidation，不调用 outbox/send_text，不追补更早日期，也不为今天预建回执。本轮新增 21 项离线测试，全量 `1147 passed, 2 skipped`；无 migration，开发 schema 仍 v12；未提交、未推送、未部署。
+`bot_main.on_startup` 会等待补偿完成后再注册并启动调度器。补偿不包含早报、睡前回顾、提醒、share、proactive_chat、每日阅读或 memory_consolidation，不调用 outbox/send_text，不追补更早日期，也不为今天预建回执。本轮新增 21 项离线测试，全量 `1147 passed, 2 skipped`；无 migration，开发 schema 仍 v12；已提交 `54f35f5`（未推送），未部署。
 
 ## 目标架构
 
@@ -211,7 +211,7 @@ python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-s
 | M2.5 | 多模态图片 v1（入站）：图片理解/存储/进回顾 | 已部署并完成真机图片理解验收（2026-12-19，本地路径；媒体关联与图片事件通过；URL 路径待验） |
 | M2.6 | 工具调用 v1：备忘/提醒、检索、链接总结、新闻筛选 + 审计 | 已部署并完成真机验收（2026-12-19：备忘、提醒送达、链接总结、get_news 空结果→summarize_url、图片；search_* 与 get_news 命中路径未真机验） |
 | M3 | 记忆 v2：本地 embedding、混合检索、50 问评测、夜间整理/保留、provenance | 开发完成：M3-1～M3-5 已完成，schema v11；未部署，M3-5 已提交 `5fa6893`（未推送） |
-| M4 | 调度可靠性 + 故障注入 + 监控/备份 | 进行中：M4-1～M4-2 已完成，开发 schema v12；M4-2 未提交、未推送、未部署；下一步 M4-3 |
+| M4 | 调度可靠性 + 故障注入 + 监控/备份 | 进行中：M4-1～M4-2 已完成（M4-2 已提交 `54f35f5`，未推送），开发 schema v12；未部署；下一步 M4-3 |
 | M5 | 30 天常开实验 + 留存分析 + 简历材料 | 待开始（需常开主机） |
 
 > 30 天实验暂缓：当前本地开发；M2.5 多模态 v1 + M2.6 工具调用 v1 完成后，等待 owner 提供常开主机再开始计时。
