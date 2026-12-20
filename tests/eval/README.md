@@ -41,7 +41,7 @@ python -m scripts.eval_recall --db data/agent.db
 python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"
 ```
 
-脚本只支持 `--seed`：每次创建并迁移临时 SQLite（当前开发 schema v11），灌入两个虚构用户，为两者生成本地向量，完成后删除临时目录。下方 M3-3 历史真实报告生成于当时的 schema v9；migration 010 的默认 user/active 与 migration 011 的空 provenance 表不改变数据集或指标口径。默认报告写入 gitignored 的 `data/eval/results/`；报告只保存题目 ID、类别、排名、布尔判断、聚合指标、模型信息与数据摘要，不写语料、query、答案、文档 key 或用户标识。
+脚本只支持 `--seed`：每次创建并迁移临时 SQLite（当前开发 schema v12），灌入两个虚构用户，为两者生成本地向量，完成后删除临时目录。下方 M3-3 历史真实报告生成于当时的 schema v9；migration 010 的默认 user/active、migration 011 的空 provenance 表与 migration 012 的空 sending_since 列不改变数据集或指标口径。默认报告写入 gitignored 的 `data/eval/results/`；报告只保存题目 ID、类别、排名、布尔判断、聚合指标、模型信息与数据摘要，不写语料、query、答案、文档 key 或用户标识。
 
 退出码：0 = 完成且跨用户泄漏、清空边界违规均为 0；1 = 完成并写报告但发现安全违规；2 = 数据、模型或 IO 错误。不设置准确率硬门槛。
 

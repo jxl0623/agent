@@ -100,9 +100,8 @@ class SchedulerService:
             ).fetchone()
             if row is not None and row['status'] != 'failed':
                 return False
-            # job_runs belongs to the single owner; a running row excludes other jobs.
-            if con.execute("SELECT 1 FROM job_runs WHERE status='running'").fetchone():
-                return False
+            # Cross-job serialization relies on the single-process, single-instance owner contract;
+            # _owner_lock enforces it within this process.
             con.execute(
                 'INSERT INTO job_runs(job,run_date,status,started_at,finished_at,error) VALUES (?,?,?,?,?,NULL) '
                 'ON CONFLICT(job,run_date) DO UPDATE SET status=excluded.status,started_at=excluded.started_at,'

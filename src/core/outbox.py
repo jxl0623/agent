@@ -15,6 +15,7 @@ from src.storage.db import connect
 SOCIAL_KINDS = frozenset({'morning_news', 'bedtime_review', 'share', 'proactive_chat'})
 DAILY_WINDOWS = {'morning_news': (8, 9, 30), 'bedtime_review': (22, 23, 30)}
 MAX_ATTEMPTS = 3
+STALE_SENDING_SECONDS = 300
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,7 @@ class OutboxService:
         with closing(connect(self.db_path)) as con, con:
             con.execute('BEGIN IMMEDIATE')
             result = con.execute(
-                "UPDATE outbox SET status='cancelled' WHERE "
+                "UPDATE outbox SET status='cancelled',sending_since=NULL WHERE "
                 "user_id=(SELECT id FROM users WHERE qq=?) AND kind=? AND idem_key=? "
                 "AND status IN ('pending','failed')",
                 (str(user_id).strip(), kind, idem_key),
@@ -210,8 +211,11 @@ class OutboxService:
                 return None
             status = self._decision(con, row, now)
             con.execute(
-                'UPDATE outbox SET status=?,attempts=attempts+? WHERE id=?',
-                (status, int(status == 'sending'), item_id),
+                'UPDATE outbox SET status=?,attempts=attempts+?,sending_since=? WHERE id=?',
+                (
+                    status, int(status == 'sending'),
+                    utc_text(now) if status == 'sending' else None, item_id,
+                ),
             )
             if status in {'missed', 'skipped'}:
                 self._sync_reminder(con, row, status, now)
@@ -221,7 +225,8 @@ class OutboxService:
         with closing(connect(self.db_path)) as con, con:
             con.execute('BEGIN IMMEDIATE')
             updated = con.execute(
-                "UPDATE outbox SET status='sent',sent_at=?,last_error=NULL WHERE id=? AND status='sending'",
+                "UPDATE outbox SET status='sent',sent_at=?,last_error=NULL,sending_since=NULL "
+                "WHERE id=? AND status='sending'",
                 (utc_text(now), row['id']),
             )
             if updated.rowcount != 1:
@@ -256,15 +261,44 @@ class OutboxService:
     def _failed(self, item_id: int, error: str) -> None:
         with closing(connect(self.db_path)) as con, con:
             con.execute(
-                "UPDATE outbox SET status='failed',last_error=? WHERE id=? AND status='sending'",
+                "UPDATE outbox SET status='failed',last_error=?,sending_since=NULL "
+                "WHERE id=? AND status='sending'",
                 (error, item_id),
             )
+
+    def _recover_stale_sending(self, now: datetime) -> int:
+        utc_text(now)
+        threshold = timedelta(seconds=STALE_SENDING_SECONDS)
+        with closing(connect(self.db_path)) as con, con:
+            con.execute('BEGIN IMMEDIATE')
+            stale = []
+            for row in con.execute(
+                "SELECT o.*,u.qq FROM outbox o JOIN users u ON u.id=o.user_id "
+                "WHERE o.status='sending' ORDER BY o.id"
+            ):
+                value = row['sending_since']
+                try:
+                    since = datetime.fromisoformat(value) if value else None
+                except (TypeError, ValueError):
+                    since = None
+                if since is None or since.utcoffset() is None or now - since >= threshold:
+                    stale.append(row)
+            for row in stale:
+                con.execute(
+                    "UPDATE outbox SET status='failed',attempts=?,last_error='StaleSending',"
+                    "sending_since=NULL WHERE id=? AND status='sending'",
+                    (MAX_ATTEMPTS, row['id']),
+                )
+                if row['kind'] == 'reminder':
+                    self._sync_reminder(con, row, 'missed', now)
+            return len(stale)
 
     async def flush(self, now: datetime | None = None, dry_run: bool = False) -> int:
         current = now if now is not None else self.clock()
         utc_text(current)
         if dry_run:
             return 0
+        await asyncio.to_thread(self._recover_stale_sending, current)
         ids = await asyncio.to_thread(self._ready_ids)
         sent = 0
         for item_id in ids:

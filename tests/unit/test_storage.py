@@ -195,6 +195,7 @@ def test_outbox_upgrade_preserves_rows_and_backs_up_original_schema(tmp_path, ve
         after = dict(con.execute('SELECT * FROM outbox').fetchone())
         assert after.pop('attempts') == 0
         assert after.pop('last_error') is None
+        assert after.pop('sending_since') is None
         assert after == before
         assert migrate(con) == LATEST_VERSION
     finally:
@@ -205,6 +206,40 @@ def test_outbox_upgrade_preserves_rows_and_backs_up_original_schema(tmp_path, ve
         assert backup.execute('SELECT max(version) FROM schema_version').fetchone()[0] == version
         assert 'attempts' not in {row[1] for row in backup.execute('PRAGMA table_info(outbox)')}
         assert backup.execute('SELECT idem_key FROM outbox').fetchone()[0] == 'original'
+
+
+def test_v11_to_v12_preserves_outbox_rows_and_backs_up_original_schema(tmp_path):
+    path = tmp_path / 'v11-to-v12.db'
+    con = connect(path)
+    try:
+        for version in range(1, 12):
+            if version == 9:
+                load_sqlite_vec(con)
+            con.executescript(MIGRATIONS[version].read_text(encoding='utf-8'))
+            con.execute('INSERT INTO schema_version VALUES (?,?)', (version, 't'))
+        con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
+        con.execute(
+            'INSERT INTO outbox(user_id,kind,payload,due_at,status,idem_key,attempts,last_error) '
+            "VALUES (1,'reminder','{\"text\":\"keep\"}','2026-11-25T01:00:00Z',"
+            "'sending','original',1,NULL)"
+        )
+        con.commit()
+        before = dict(con.execute('SELECT * FROM outbox').fetchone())
+        assert migrate(con) == LATEST_VERSION == 12
+        after = dict(con.execute('SELECT * FROM outbox').fetchone())
+        assert after.pop('sending_since') is None
+        assert after == before
+        assert migrate(con) == LATEST_VERSION
+    finally:
+        con.close()
+    backups = list(tmp_path.glob('v11-to-v12.db.*.bak'))
+    assert len(backups) == 1
+    with sqlite3.connect(backups[0]) as backup:
+        assert backup.execute('SELECT max(version) FROM schema_version').fetchone()[0] == 11
+        assert 'sending_since' not in {
+            row[1] for row in backup.execute('PRAGMA table_info(outbox)')
+        }
+        assert backup.execute('SELECT status,attempts FROM outbox').fetchone() == ('sending', 1)
 
 
 def test_outbox_status_and_attempt_constraints(tmp_path):
@@ -267,7 +302,7 @@ def test_v10_to_v11_preserves_memory_rows_without_provenance_backfill(tmp_path):
             "VALUES (1,'fact','旧记忆','t','user','active','t')"
         )
         con.commit()
-        assert migrate(con) == LATEST_VERSION == 11
+        assert migrate(con) == LATEST_VERSION == 12
         assert con.execute("SELECT content FROM memory_items").fetchone()[0] == "旧记忆"
         assert con.execute("SELECT count(*) FROM memory_sources").fetchone()[0] == 0
     finally:

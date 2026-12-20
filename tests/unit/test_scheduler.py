@@ -209,6 +209,63 @@ def test_same_job_claim_is_atomic_across_services(db_path):
     asyncio.run(run())
 
 
+def test_other_running_job_does_not_block_claim(db_path):
+    async def run():
+        with closing(connect(db_path)) as con, con:
+            con.execute(
+                "INSERT INTO job_runs(job,run_date,status,started_at) VALUES (?,?,"
+                "'running',?)",
+                ('slow', DAY.isoformat(), utc_text(NOW)),
+            )
+
+        called = []
+
+        async def job(*, now, dry_run):
+            called.append((now, dry_run))
+
+        service = SchedulerService(db_path, clock=lambda: NOW)
+        assert await service.run_job('other', job, DAY)
+        records = {row['job']: row for row in runs(db_path)}
+        assert records['slow']['status'] == 'running'
+        assert records['slow']['finished_at'] is None
+        assert records['other']['status'] == 'success'
+        assert called == [(NOW, False)]
+
+    asyncio.run(run())
+
+
+def test_different_jobs_can_run_across_scheduler_instances(db_path):
+    async def run():
+        started, release = asyncio.Event(), asyncio.Event()
+        called = []
+
+        async def slow(*, now, dry_run):
+            called.append('slow')
+            started.set()
+            await release.wait()
+
+        async def other(*, now, dry_run):
+            called.append('other')
+
+        first = SchedulerService(db_path, clock=lambda: NOW)
+        second = SchedulerService(db_path, clock=lambda: NOW)
+        task = asyncio.create_task(first.run_job('slow', slow, DAY))
+        try:
+            await asyncio.wait_for(started.wait(), 2)
+            assert await second.run_job('other', other, DAY)
+            assert {row['job']: row['status'] for row in runs(db_path)} == {
+                'slow': 'running', 'other': 'success',
+            }
+            release.set()
+            assert await task
+        finally:
+            release.set()
+            await task
+        assert called == ['slow', 'other']
+
+    asyncio.run(run())
+
+
 def test_single_owner_jobs_are_serial(db_path):
     async def run():
         started, release = asyncio.Event(), asyncio.Event()

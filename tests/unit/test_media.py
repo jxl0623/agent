@@ -246,7 +246,7 @@ def test_migration_preserves_history_links_fts_and_backup(tmp_path, old_version)
                             'VALUES (?,1,1,?,?,?,?,?)',
                             (index + 1, f'old-{index}.png', '历史图片描述', '历史识别文字', f'hash-{index}', 't'))
             con.execute("INSERT INTO media(user_id,path,created_at) VALUES (1,'unlinked.png','t')")
-        assert migrate(con) == LATEST_VERSION == 11
+        assert migrate(con) == LATEST_VERSION == 12
         assert migrate(con) == LATEST_VERSION
         assert [tuple(row) for row in con.execute('SELECT * FROM message_media ORDER BY position')] == [(1, 1, 0), (1, 2, 1)]
         assert con.execute('SELECT count(*) FROM media').fetchone()[0] == 3

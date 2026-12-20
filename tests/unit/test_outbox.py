@@ -8,7 +8,9 @@ from aiohttp import web
 import pytest
 
 from src.core.metrics import utc_text
-from src.core.outbox import OutboxPolicy, OutboxService, reminder_key
+from src.core.outbox import (
+    STALE_SENDING_SECONDS, OutboxPolicy, OutboxService, reminder_key,
+)
 from src.storage.db import connect, migrate
 
 
@@ -90,6 +92,7 @@ def test_daily_idempotency_survives_restart_and_keeps_first_payload(tmp_path, ki
             assert restarted.enqueue('owner', kind, {'text': 'third'}, at(hour), DAY) == first
         assert received == [{'user_id': 'owner', 'text': 'first'}]
         assert rows(box.db_path)[0]['status'] == 'sent'
+        assert rows(box.db_path)[0]['sending_since'] is None
         assert rows(box.db_path, 'daily_metrics')[0]['proactive_sent'] == 1
         assert rows(box.db_path, 'job_runs') == []
 
@@ -251,6 +254,7 @@ def test_failed_delivery_is_persisted_and_stops_after_three_total_attempts(tmp_p
                 assert record['status'] == 'failed'
                 assert record['attempts'] == attempt
                 assert record['last_error'] == 'ClientResponseError'
+                assert record['sending_since'] is None
             assert await box.flush(now=at(9)) == 0
             assert await box.flush(now=at(10)) == 0
         assert len(received) == 3
@@ -303,7 +307,10 @@ def test_terminal_or_inflight_rows_are_not_sent(tmp_path, state):
             con = connect(box.db_path)
             try:
                 with con:
-                    con.execute('UPDATE outbox SET status=? WHERE id=?', (state, item_id))
+                    con.execute(
+                        'UPDATE outbox SET status=?,sending_since=? WHERE id=?',
+                        (state, utc_text(at(9)) if state == 'sending' else None, item_id),
+                    )
             finally:
                 con.close()
             assert await box.flush(now=at(9)) == 0
@@ -378,6 +385,7 @@ def test_concurrent_flushes_claim_one_user_and_recheck_quota(tmp_path):
                 assert await other.flush(now=at(8)) == 0
                 assert len(received) == 1
                 assert rows(box.db_path)[0]['status'] == 'sending'
+                assert rows(box.db_path)[0]['sending_since'] == utc_text(at(8))
                 release.set()
                 assert await first == 1
             finally:
@@ -385,6 +393,7 @@ def test_concurrent_flushes_claim_one_user_and_recheck_quota(tmp_path):
                 await first
         assert len(received) == 1
         assert [row['status'] for row in rows(box.db_path)] == ['sent', 'skipped']
+        assert all(row['sending_since'] is None for row in rows(box.db_path))
 
     asyncio.run(run())
 
@@ -402,6 +411,7 @@ def test_cancelled_flush_preserves_inflight_claim_and_propagates(tmp_path):
                 with pytest.raises(asyncio.CancelledError):
                     await task
                 assert rows(box.db_path)[0]['status'] == 'sending'
+                assert rows(box.db_path)[0]['sending_since'] == utc_text(at(9))
                 assert await box.flush(now=at(9)) == 0
             finally:
                 release.set()
@@ -507,7 +517,7 @@ def linked_reminder(box, due, reminder_id=101):
         con.execute(
             "INSERT INTO reminders(id,user_id,content,due_at,idem_key,created_at,updated_at) "
             "VALUES (?,?,?,?,?,?,?)",
-            (reminder_id, user_id, "提醒内容", utc_text(due), "reminder-key", utc_text(due), utc_text(due)),
+            (reminder_id, user_id, "提醒内容", utc_text(due), f"reminder-key-{reminder_id}", utc_text(due), utc_text(due)),
         )
     return reminder_id, outbox_id
 
@@ -518,12 +528,15 @@ def test_cancel_changes_only_pending_or_failed_outbox_rows(tmp_path, state):
         async with delivery() as (send, received):
             box = service(tmp_path, send)
             item_id = remind(box, "cancel-key", at(9))
-            if state == "failed":
-                with connect(box.db_path) as con:
-                    con.execute("UPDATE outbox SET status='failed' WHERE id=?", (item_id,))
+            with connect(box.db_path) as con:
+                con.execute(
+                    "UPDATE outbox SET status=?,sending_since='legacy' WHERE id=?",
+                    (state, item_id),
+                )
             assert box.cancel("owner", "reminder", reminder_key("cancel-key", at(9)))
             assert not box.cancel("owner", "reminder", reminder_key("cancel-key", at(9)))
             assert rows(box.db_path)[0]["status"] == "cancelled"
+            assert rows(box.db_path)[0]["sending_since"] is None
             assert await box.flush(now=at(9)) == 0
             assert not received
 
@@ -652,5 +665,158 @@ def test_reminder_sync_noops_for_invalid_payload(tmp_path):
             con.execute("UPDATE outbox SET payload='not-json' WHERE id=?", (item_id,))
         assert await box.flush(now=at(9)) == 0
         assert rows(box.db_path)[0]["status"] == "skipped"
+
+    asyncio.run(run())
+def test_stale_sending_boundary_is_inclusive_at_300_seconds(tmp_path):
+    async def send(user_id, text):
+        raise AssertionError('stale sending must not be sent')
+
+    box = service(tmp_path, send)
+    item_id = remind(box, 'boundary', at(9))
+    now = at(9)
+    since = now - timedelta(seconds=STALE_SENDING_SECONDS, microseconds=-1)
+    with connect(box.db_path) as con:
+        con.execute(
+            "UPDATE outbox SET status='sending',attempts=1,sending_since=? WHERE id=?",
+            (utc_text(since), item_id),
+        )
+
+    assert box._recover_stale_sending(now) == 0
+    assert rows(box.db_path)[0]['status'] == 'sending'
+    exact = since + timedelta(seconds=STALE_SENDING_SECONDS)
+    assert box._recover_stale_sending(exact) == 1
+    record = rows(box.db_path)[0]
+    assert record['status'] == 'failed'
+    assert record['attempts'] == 3
+    assert record['last_error'] == 'StaleSending'
+    assert record['sending_since'] is None
+
+
+@pytest.mark.parametrize('sending_since', ['', 'not-a-time', '2026-11-25T09:00:00'])
+def test_invalid_sending_timestamp_is_recovered_as_stale(tmp_path, sending_since):
+    async def run():
+        received = []
+
+        async def send(user_id, text):
+            received.append((user_id, text))
+
+        box = service(tmp_path, send)
+        item_id = remind(box, 'invalid-time', at(9))
+        with connect(box.db_path) as con:
+            con.execute(
+                "UPDATE outbox SET status='sending',attempts=1,sending_since=? WHERE id=?",
+                (sending_since, item_id),
+            )
+        assert await box.flush(now=at(9)) == 0
+        record = rows(box.db_path)[0]
+        assert (record['status'], record['attempts'], record['last_error']) == (
+            'failed', 3, 'StaleSending',
+        )
+        assert record['sending_since'] is None
+        assert not received
+
+    asyncio.run(run())
+
+
+def test_legacy_null_sending_is_recovered_on_first_non_dry_run_flush(tmp_path):
+    async def run():
+        received = []
+
+        async def send(user_id, text):
+            received.append((user_id, text))
+
+        box = service(tmp_path, send)
+        item_id = remind(box, 'legacy-null', at(9))
+        with connect(box.db_path) as con:
+            con.execute(
+                "UPDATE outbox SET status='sending',attempts=1,sending_since=NULL WHERE id=?",
+                (item_id,),
+            )
+        assert await box.flush(now=at(9)) == 0
+        record = rows(box.db_path)[0]
+        assert record['status'] == 'failed'
+        assert record['attempts'] == 3
+        assert record['last_error'] == 'StaleSending'
+        assert not received
+
+    asyncio.run(run())
+
+
+def test_stale_reminder_is_missed_terminal_and_unblocks_user_queue(tmp_path):
+    async def run():
+        received = []
+
+        async def send(user_id, text):
+            received.append((user_id, text))
+
+        box = service(tmp_path, send)
+        now = at(9, 5)
+        _, stale_id = linked_reminder(box, at(9), reminder_id=101)
+        linked_reminder(box, at(9), reminder_id=102)
+        with connect(box.db_path) as con:
+            con.execute(
+                "UPDATE outbox SET status='sending',attempts=1,sending_since=? WHERE id=?",
+                (utc_text(now - timedelta(seconds=STALE_SENDING_SECONDS)), stale_id),
+            )
+
+        assert await box.flush(now=now) == 1
+        outbox_rows = rows(box.db_path)
+        assert (outbox_rows[0]['status'], outbox_rows[0]['attempts']) == ('failed', 3)
+        assert outbox_rows[0]['last_error'] == 'StaleSending'
+        assert outbox_rows[0]['sending_since'] is None
+        assert outbox_rows[1]['status'] == 'sent'
+        reminder_rows = rows(box.db_path, 'reminders')
+        assert [row['status'] for row in reminder_rows] == ['missed', 'sent']
+        assert len(received) == 1
+        assert await box.flush(now=now) == 0
+        assert len(received) == 1
+
+    asyncio.run(run())
+
+
+def test_stale_non_reminder_has_no_sent_side_effects(tmp_path):
+    async def run():
+        received = []
+
+        async def send(user_id, text):
+            received.append((user_id, text))
+
+        box = service(tmp_path, send)
+        with connect(box.db_path) as con:
+            news_id = con.execute("INSERT INTO news_items(title) VALUES ('虚构新闻')").lastrowid
+        item_id = box.enqueue(
+            'owner', 'morning_news', {'text': '虚构摘要', 'news_ids': [news_id]}, at(8), DAY
+        )
+        with connect(box.db_path) as con:
+            con.execute(
+                "UPDATE outbox SET status='sending',attempts=1,sending_since=? WHERE id=?",
+                (utc_text(at(8) - timedelta(seconds=STALE_SENDING_SECONDS)), item_id),
+            )
+
+        assert await box.flush(now=at(8)) == 0
+        assert rows(box.db_path)[0]['status'] == 'failed'
+        assert rows(box.db_path, 'daily_metrics') == []
+        assert rows(box.db_path, 'daily_events') == []
+        assert rows(box.db_path, 'news_items')[0]['pushed_at'] is None
+        assert not received
+
+    asyncio.run(run())
+
+
+def test_dry_run_does_not_recover_stale_sending(tmp_path):
+    async def run():
+        async def send(user_id, text):
+            raise AssertionError('dry-run must not send')
+
+        box = service(tmp_path, send)
+        item_id = remind(box, 'dry-stale', at(9))
+        with connect(box.db_path) as con:
+            con.execute(
+                "UPDATE outbox SET status='sending',attempts=1,sending_since=NULL WHERE id=?",
+                (item_id,),
+            )
+        before = rows(box.db_path)
+        assert await box.flush(now=at(9), dry_run=True) == 0
+        assert rows(box.db_path) == before
 
     asyncio.run(run())
