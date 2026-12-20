@@ -8,7 +8,7 @@
 | 版本 | v2.0 |
 | 更新 | 2026-12-20 |
 | 当前里程碑 | **M3 已完成（M1、M2 已完成）** |
-| 当前第一优先 | **M3-5 记忆 provenance 已在开发分支完成；下一步 M4-1 job_runs / outbox 幂等与重试，但不要自动开始。开发 schema v11，运行实例与正式库仍为 M2 / schema v8，M3 未部署；M3-5 未提交、未推送** |
+| 当前第一优先 | **M3-5 记忆 provenance 已在开发分支完成；下一步 M4-1 job_runs / outbox 幂等与重试，但不要自动开始。开发 schema v11，运行实例与正式库仍为 M2 / schema v8，M3 未部署；M3-5 已提交 `5fa6893`（未推送）** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -127,7 +127,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M3-2 | 混合检索：FTS + vector + recency/importance/relevance | M3-1、M1-4 | 接口可切换；排序可解释；核心/归档分层 | `[x]` 2026-12-19：新增只读 `HybridRetriever`，支持 fts/vector/hybrid 三模式及逐次覆盖；按 FTS/向量/30 天半衰期 recency/importance/core bonus 解释分数，`memory_items` 为 core，`messages`/`knowledge_notes` 为 archive；尊重 `/clear`、过滤 stale vector、用户/模型/来源隔离，提供常驻核心记忆读取。新增 59 项离线测试，全量 989 passed、2 skipped；无新 migration，未改 M3-1 文件，未接工具/聊天，未部署；已提交为 `a49cc9f`。 |
 | M3-3 | 50 问评测 + 消融 | M3-2 | recall@k/正确率；hybrid vs FTS-only 有数据；报告可复现 | `[x]` 2026-12-19：新增 92 条全虚构语料/50 题受控数据集与 `scripts/eval_memory_v2.py`，固定参考时间、临时 schema v9 SQLite、本地 BGE、fts/vector/hybrid 三模式消融、安全计数和无原文报告。digest `853dbed1…033e`；真实结果 fts accuracy@1/recall@5/MRR=`0.48/0.70/0.5850`，vector=`0.78/0.94/0.8483`，hybrid=`0.58/0.90/0.7167`；hybrid 相对 fts 为 `+0.10/+0.20/+0.1317`，三模式跨用户泄漏与 `/clear` 违规均为 0，两次运行除时间/文件名外完全一致。新增 26 项离线测试，全量 1015 passed、2 skipped；仅开发分支完成，未改权重、未接工具/聊天、未部署；已提交为 `5646d0d`。 |
 | M3-4 | 夜间 consolidation / 冲突处理 / 保留策略 | M3-2 | add/update/delete/冲突/作用域；7d/60d 保留；测试通过 | `[x]` 2026-12-19：新增 migration 010，为 memory_items 增加 scope/topic/status、替代链、概要/淡出/更新时间与作用域/active-topic 索引；新增 MemoryManager 的 add/update/delete/get/list、同话题替代与 embedding 失效；HybridRetriever 仅返回指定 scope 的 active 记忆，memory backfill 仅处理 active。新增严格接地的 LLM 抽取/经历概要契约与 23:50 夜间 job：单日 ledger 幂等，experience 7 天概要、60 天淡出，其它 kind 长期保留，所有写入原子提交，dry-run 零写入。新增 71 项离线测试，全量 1086 passed、2 skipped；仅开发分支 schema v10，未注册调度器/bot，未调用真实 LLM，未部署；已提交为 `2ce1da1`。 |
-| M3-5 | 记忆 provenance | M3-4 | 每条记忆可追溯到 message/event/news | `[x]` 2026-12-20：新增 migration 011 `memory_sources`，以多来源事件 + 逐字引文保存记忆来源；`MemoryManager.add(..., sources=...)` 在写库前校验事件归属、逐字引文和规范来源，created/superseded 同事务写来源，unchanged 追加缺失来源且保留首次引文，update 保留来源、delete 显式清理。夜间整理写入抽取引文；新增只读 `MemoryProvenanceResolver.resolve/audit`，可沿 daily_event 追到 message/media/news/knowledge/tool_call/memo/reminder，并区分 resolved/partial/broken/unlinked/not_found。新增 29 项离线测试，全量 1115 passed、2 skipped；仅开发分支 schema v11，未接聊天/工具/调度器/bot，未部署、未提交、未推送。 |
+| M3-5 | 记忆 provenance | M3-4 | 每条记忆可追溯到 message/event/news | `[x]` 2026-12-20：新增 migration 011 `memory_sources`，以多来源事件 + 逐字引文保存记忆来源；`MemoryManager.add(..., sources=...)` 在写库前校验事件归属、逐字引文和规范来源，created/superseded 同事务写来源，unchanged 追加缺失来源且保留首次引文，update 保留来源、delete 显式清理。夜间整理写入抽取引文；新增只读 `MemoryProvenanceResolver.resolve/audit`，可沿 daily_event 追到 message/media/news/knowledge/tool_call/memo/reminder，并区分 resolved/partial/broken/unlinked/not_found。新增 29 项离线测试，全量 1115 passed、2 skipped；仅开发分支 schema v11，未接聊天/工具/调度器/bot，未部署；已提交为 `5fa6893`（未推送）。 |
 
 ### M4 — 可靠性
 

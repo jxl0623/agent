@@ -2,7 +2,7 @@
 
 > 一个运行在 QQ 上的主动式 AI 伴侣：长期记忆、主动日程、夜间反思与数字生活。
 
-**当前状态：M2 已在运行实例完成部署与真机验收；M3-1～M3-5 已在隔离开发分支完成。** 开发 schema 为 v11，正式库仍为 schema v8；M3 尚未部署，也未接入聊天或现有检索工具，夜间 job 尚未注册调度器或 bot。M3-5 未提交、未推送。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
+**当前状态：M2 已在运行实例完成部署与真机验收；M3-1～M3-5 已在隔离开发分支完成。** 开发 schema 为 v11，正式库仍为 schema v8；M3 尚未部署，也未接入聊天或现有检索工具，夜间 job 尚未注册调度器或 bot。M3-5 已提交 `5fa6893`（未推送）。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
 
 ---
 
@@ -77,7 +77,7 @@ migration 010 将开发 schema 升至 v10，为 `memory_items` 增加 scope/topi
 
 migration 011 将开发 schema 升至 v11，新增 `memory_sources`，为一条记忆保存多个来源事件和逐字引文；旧记忆不回填未知引文。`MemoryManager.add(..., sources=...)` 在写库前校验事件归属、引文和规范来源，created/superseded 同事务写入，unchanged 可跨天追加来源且不覆盖首次引文；update、概要和淡出保留来源，delete 显式清理。
 
-夜间整理现把抽取候选的事件 ID 和 quote 写入来源表。只读 `MemoryProvenanceResolver` 可从新来源表或旧 `memory_items` link 沿 daily_event/knowledge 追到 message、media、news、knowledge、tool_call、memo 或 reminder，并明确报告 resolved/partial/broken/unlinked/not_found；audit 只返回 ID 与计数，不返回正文或引文。新增 29 项离线测试，全量 `1115 passed, 2 skipped`；未接聊天/工具/调度器/bot，未部署、未提交、未推送。
+夜间整理现把抽取候选的事件 ID 和 quote 写入来源表。只读 `MemoryProvenanceResolver` 可从新来源表或旧 `memory_items` link 沿 daily_event/knowledge 追到 message、media、news、knowledge、tool_call、memo 或 reminder，并明确报告 resolved/partial/broken/unlinked/not_found；audit 只返回 ID 与计数，不返回正文或引文。新增 29 项离线测试，全量 `1115 passed, 2 skipped`；未接聊天/工具/调度器/bot，未部署；已提交 `5fa6893`（未推送）。
 
 ---
 
@@ -198,7 +198,7 @@ python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-s
 | M2 | 早报 + 睡前回顾 + 日记/梦 + 轻量数字生活 | 已部署（2026-12-19，正式库 v8；M2-1～M2-12 代码上线，早报真机验收完成，回顾/日记/梦/阅读待自然触发观察） |
 | M2.5 | 多模态图片 v1（入站）：图片理解/存储/进回顾 | 已部署并完成真机图片理解验收（2026-12-19，本地路径；媒体关联与图片事件通过；URL 路径待验） |
 | M2.6 | 工具调用 v1：备忘/提醒、检索、链接总结、新闻筛选 + 审计 | 已部署并完成真机验收（2026-12-19：备忘、提醒送达、链接总结、get_news 空结果→summarize_url、图片；search_* 与 get_news 命中路径未真机验） |
-| M3 | 记忆 v2：本地 embedding、混合检索、50 问评测、夜间整理/保留、provenance | 开发完成：M3-1～M3-5 已完成，schema v11；未部署、未提交 M3-5 |
+| M3 | 记忆 v2：本地 embedding、混合检索、50 问评测、夜间整理/保留、provenance | 开发完成：M3-1～M3-5 已完成，schema v11；未部署，M3-5 已提交 `5fa6893`（未推送） |
 | M4 | 调度可靠性 + 故障注入 + 监控/备份 | 待开始 |
 | M5 | 30 天常开实验 + 留存分析 + 简历材料 | 待开始（需常开主机） |
 

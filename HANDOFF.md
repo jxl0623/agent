@@ -2,7 +2,7 @@
 
 > **一句话**：一个运行在 QQ 上的主动式 AI 伴侣——长期记忆、主动日程、夜间反思与数字生活。
 >
-> **当前阶段**：**M3 已在隔离开发分支完成；M3-5 记忆 provenance 已完成，下一步 M4-1，但不要自动开始。** 开发 schema v11；migration 011、MemoryManager 多来源逐字引文、夜间整理来源写入以及只读 resolve/audit 已完成。M3 未接聊天/工具/调度器/bot，未调用真实 LLM/网络，未部署；运行实例与正式库仍为 M2 / schema v8。全量测试 1115 passed、2 skipped；M3-5 未提交、未推送。
+> **当前阶段**：**M3 已在隔离开发分支完成；M3-5 记忆 provenance 已完成，下一步 M4-1，但不要自动开始。** 开发 schema v11；migration 011、MemoryManager 多来源逐字引文、夜间整理来源写入以及只读 resolve/audit 已完成。M3 未接聊天/工具/调度器/bot，未调用真实 LLM/网络，未部署；运行实例与正式库仍为 M2 / schema v8。全量测试 1115 passed、2 skipped；M3-5 已提交 `5fa6893`（未推送）。
 >
 > **给 Codex**：先读下方「给 Codex 的交接协议」，再读 §2、§4。任务只在 `PLAN.md`，不要从本文件推断 TODO。
 
@@ -194,14 +194,14 @@ python -m pytest -q
 | 轻量数字生活 / 每日阅读笔记 | ✅ `core/reading.py` + `jobs/reading.py`；仅据 RSS/Atom 提要 | ✅ 阅读/配置新增 46 项：来源引文/兴趣隔离、幂等/原子、跨日、开关、日记引用 | ✅ 运行实例已注册 21:00 内部任务与状态；READING_ENABLED 可关闭 | ❌ 真实源/模型待验收（待自然触发） | ✅ 随 M2-10 隔离提交 |
 | 多模态图片 v1（入站） | ✅ M2.5-1～7 离线能力完成：聊天/媒体关联与图片事件已接入隔离入口；新增每日额度、描述缓存和视觉缩略图，代码已部署运行实例 | ✅ 全量 577 passed、2 skipped；额度/上海日期/用户隔离/缓存/缩略图/原图保留均覆盖 | ✅ 已部署运行实例；2026-12-19 真机图片入站/描述/事件通过 | ✅ 2026-12-19 真机发图理解通过（媒体关联 + 图片事件）；URL 路径与 Clash/TUN 场景未验 | ⚠️ M2.5-1/2 于 `1f99bc9`；M2.5-3 于 `fba9d72`；M2.5-4 于 `0f17c05`；M2.5-5 于 `ed8fb3e`；M2.5-6 于 `ada0f3e`；M2.5-7 于 `0b994a8` |
 | 工具调用 v1（四模块 + Agent loop + 审计） | ✅ M2.6-1～8 已部署运行实例；六工具接入 owner 纯文字私聊，4 类成功动作进入 daily_events/回顾；图片不启用工具 | ✅ 全量 859 passed、2 skipped；本轮新增 63 项（四份新增文件 48 项 + loop/bot 追加 15 项）；安全测试和离线 demo 通过 | ✅ 运行实例已部署并接入 | ✅ 2026-12-19 真机验收：备忘、提醒送达、链接总结、图片、get_news 空结果→summarize_url；search_* 与 get_news 命中路径未验 | ✅ M2.6-1～8 已提交（M2.6-8 `e970bb2`）；未推送 |
-| 记忆 v2（embeddings / hybrid / 50 问 / consolidation / provenance） | ✅ M3-1～M3-5 已完成；开发 schema v11 | ✅ M3-5 新增 29 项；全量 1115 passed、2 skipped；多来源引文、整理写入、只读解析/audit、迁移/隔离/回滚均覆盖 | ❌ 未接入聊天/工具；夜间 job 未注册调度器/bot | ❌ 未部署或真机验收 | ⚠️ M3-5 未提交、未推送；正式库仍 v8 |
+| 记忆 v2（embeddings / hybrid / 50 问 / consolidation / provenance） | ✅ M3-1～M3-5 已完成；开发 schema v11 | ✅ M3-5 新增 29 项；全量 1115 passed、2 skipped；多来源引文、整理写入、只读解析/audit、迁移/隔离/回滚均覆盖 | ❌ 未接入聊天/工具；夜间 job 未注册调度器/bot | ❌ 未部署或真机验收 | ⚠️ M3-5 已提交 `5fa6893`（未推送）；正式库仍 v8 |
 | `daily_metrics` v1（user/assistant 消息与命令计数） | ✅ | ✅ | ✅ | ⚠️ 命令计数已见 1；成功对话消息计数待验证 | ✅ |
 | `/status`（状态、上海今日消息/命令数） | ✅ | ✅ | ✅ | ⚠️ 已真机看到命令计数 1；消息计数待成功对话验证 | ✅ |
 | `/news`、`/simulate morning [--dry-run]` | ✅ owner-only + 命令收据幂等 | ✅ 含重投递/拒绝/dry-run 异常不发 QQ | ✅ 入口接入 | ✅ 2026-12-05/06 自动早报连续两天送达；手动 `/news` 另见历史记录 | ✅ M2-6 实现提交 |
 | `/diary`、`/simulate night` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `/dream [YYYY-MM-DD]`（只读查看） | ✅ `core/dream_commands.py` | ✅ 命令权限/幂等/日期边界 | ✅ 运行实例已接入 | ❌ 无真实 QQ 验收 | ✅ 随 M2-11 隔离提交 |
 | 可靠性（job_runs 补偿 / 故障注入 / 监控 / 每日备份） | ❌ 仅 `job_runs` 表 | ❌ | ❌ | ❌ | ❌ |
-| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1115 passed、2 skipped（2026-12-20；M3-5 后） | — | — | ⚠️ M3-5 未提交、未推送 |
+| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1115 passed、2 skipped（2026-12-20；M3-5 后） | — | — | ⚠️ M3-5 已提交 `5fa6893`（未推送） |
 | 常开部署 + 30 天实验 | ❌ | — | ❌ | ❌ | ❌ |
 | 公开 README / demo / 简历材料 | ⚠️ README 已有，但非公开/简历版 | ❌ | — | ❌ | ✅ README 已提交 |
 
@@ -209,7 +209,7 @@ python -m pytest -q
 
 - M3-4（2026-12-19）：新增 migration 010、`memory_manager.py`、`memory_consolidation.py` 与未注册的 `jobs/memory_consolidation.py`。`memory_items` 新增 scope/topic/status、superseded_by、condensed_at/faded_at/updated_at 和作用域/active-topic 索引；MemoryManager 提供用户+scope 隔离的 add/update/delete/get/list，同话题新记忆替代旧 active 并保留 superseded 行，正文变更/替代/删除会清理全部模型 embedding。HybridRetriever 只返回指定 scope 的 active memory，EmbeddingService backfill 只扫描 active memory。夜间任务只处理 owner 的 `scope=user`：当日合格 daily_events 经严格 schema、来源 ID 与逐字引文校验抽取；experience 满 7 天单次概要、满 60 天淡出，非 experience 永不自动压缩/淡出；LLM 在事务外，所有记忆变更与 `memory_consolidation:YYYY-MM-DD` ledger 在单个 `BEGIN IMMEDIATE` 中提交，dry-run 完全不写库。新增 71 项离线测试，全量 1086 passed、2 skipped；未注册 scheduler/bot，未调用真实 LLM/网络，开发 schema v10、正式库 v8，未部署；已提交 `2ce1da1`（未推送）。
 
-- M3-5（2026-12-20）：新增 migration 011 `memory_sources`（一条记忆可关联多个 daily_event，并保存逐字引文，不回填旧数据）、`MemorySource` 与 `MemoryManager.add(..., sources=...)` 的归属/引文/规范来源校验；created/superseded 同事务写来源，unchanged 追加新事件且不覆盖首次引文，update/概要/淡出保留来源，delete 显式清理。夜间整理把候选 quote 落库，ledger 与返回仍只含计数。新增只读 `provenance.py`，按 owner+scope 解析 memory_source 或 legacy link，沿 daily_event 与 knowledge 二级来源追到 message/media/news/knowledge/tool_call/memo/reminder，并提供不含正文/引文的 audit。新增 29 项离线测试，全量 1115 passed、2 skipped；开发 schema v11，未接聊天/工具/调度器/bot，未调用真实网络/LLM，未部署、未提交、未推送。
+- M3-5（2026-12-20）：新增 migration 011 `memory_sources`（一条记忆可关联多个 daily_event，并保存逐字引文，不回填旧数据）、`MemorySource` 与 `MemoryManager.add(..., sources=...)` 的归属/引文/规范来源校验；created/superseded 同事务写来源，unchanged 追加新事件且不覆盖首次引文，update/概要/淡出保留来源，delete 显式清理。夜间整理把候选 quote 落库，ledger 与返回仍只含计数。新增只读 `provenance.py`，按 owner+scope 解析 memory_source 或 legacy link，沿 daily_event 与 knowledge 二级来源追到 message/media/news/knowledge/tool_call/memo/reminder，并提供不含正文/引文的 audit。新增 29 项离线测试，全量 1115 passed、2 skipped；开发 schema v11，未接聊天/工具/调度器/bot，未调用真实网络/LLM，未部署；已提交 `5fa6893`（未推送）。
 - M3-3（2026-12-19）：新增 `tests/eval/memory_v2_dataset.json`、`scripts/eval_memory_v2.py`、`tests/unit/test_memory_v2_eval.py`。数据集含 92 条全虚构文档、50 题（关键词 10、语义 15、短查询/知识/核心/时效/重要性各 5），digest `853dbed13a16e441df08da507e04a4bea7d5bc719e870f7a42b68f50fe26033e`；固定 `2026-01-01T00:00:00Z`，每次创建临时 schema v9 库并为两个虚构用户回填本地向量。真实命令 `python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"` 连续两次结果一致：fts accuracy@1/recall@1/3/5/MRR=`0.48/0.48/0.68/0.70/0.5850`，vector=`0.78/0.78/0.92/0.94/0.8483`，hybrid=`0.58/0.58/0.82/0.90/0.7167`；hybrid-minus-fts=`+0.10/+0.10/+0.14/+0.20/+0.1317`。三模式跨用户泄漏和清空边界违规均为 0；报告位于 `data/eval/results/20261219T135001Z_memory_v2_seed_1a7ee761.json` 与 `20261219T135254Z_memory_v2_seed_96ab5a3c.json`（gitignored）。新增 26 项测试，全量 1015 passed、2 skipped；未改权重、未接工具/聊天、未部署；已提交 `5646d0d`（未推送）。
 
 - M3-2（2026-12-19）：新增 `src/core/hybrid_retrieval.py`，以 `memory_items` 为 core、`messages`/`knowledge_notes` 为 archive；支持 fts/vector/hybrid 三模式，默认 hybrid 权重为 FTS 0.35、vector 0.45、recency 0.10、importance 0.10，30 天半衰期并给 core 0.05 bonus。FTS 使用 trigram phrase/<3 字 LIKE，向量候选校验当前正文 SHA-256 并排除 stale vector；message 尊重 `conversation_clear_after`，检索和 core memories 均只读。新增 59 项测试，全量 989 passed、2 skipped；无新 migration，未改 M3-1 文件，未接工具/聊天、未部署；已提交 `a49cc9f`（未推送）。
@@ -361,4 +361,4 @@ docs/                    DESIGN / DECISIONS / references / spikes
 
 ## 6. 下一步
 
-M1、M2 已完成并部署验收。M3-1～M3-5 已在隔离开发分支完成；M3-5 新增 migration 011、记忆多来源逐字引文和只读 provenance resolve/audit。下一步是 M4-1 job_runs / outbox 幂等与重试，但不要自动开始。运行实例仍为 `3332662`，正式库仍 schema v8，M3 未部署；M3-5 未提交、未推送。
+M1、M2 已完成并部署验收。M3-1～M3-5 已在隔离开发分支完成；M3-5 新增 migration 011、记忆多来源逐字引文和只读 provenance resolve/audit。下一步是 M4-1 job_runs / outbox 幂等与重试，但不要自动开始。运行实例仍为 `3332662`，正式库仍 schema v8，M3 未部署；M3-5 已提交 `5fa6893`（未推送），不自动开始 M4。
