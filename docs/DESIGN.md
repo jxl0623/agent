@@ -165,7 +165,7 @@ migrate(con) -> int                        # schema_version，幂等
 - 所有主动消息经 outbox；被动回复使用统一发送接口。
 - 所有定时任务幂等；`job_runs` 有唯一键。
 - owner 白名单在入口强制执行。
-- 记忆写入结构化，带 source/provenance。
+- 记忆写入结构化，带 source/provenance；读路径只暴露当前 scope 的 active 记忆，替代/淡出行保留但不参与召回。
 - 入站消息按 `(channel, channel_message_id)` 幂等；日记/梦/总结按 `(user_id, date)` 唯一；`daily_events` 按 `(user_id, dedupe_key)` 唯一。
 - 不在 handler 里写 SQL、发 HTTP、调 LLM。
 - 配置与密钥分离；日志不打印密钥/正文。
@@ -176,7 +176,7 @@ migrate(con) -> int                        # schema_version，幂等
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
 - 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
-- 隔离开发分支当前为 migrations 001–009（schema v9）：009 新增 embeddings 元数据表与 sqlite-vec `vec0` 向量表；运行实例正式库仍为 schema v8，009 未部署。001–008 已随 2026-12-19 部署检查点进入正式库；正式库版本仍以只读核对为准。
+- 隔离开发分支当前为 migrations 001–010（schema v10）：009 新增 embeddings 元数据表与 sqlite-vec `vec0` 向量表，010 新增 memory_items 作用域、话题、生命周期和更新时间字段/索引；运行实例正式库仍为 schema v8，009/010 均未部署。001–008 已随 2026-12-19 部署检查点进入正式库；正式库版本仍以只读核对为准。
 - 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：每日 `VACUUM INTO` 或文件复制，保留 7 天；迁移前必须备份已存在的非空库。
 
@@ -187,7 +187,7 @@ migrate(con) -> int                        # schema_version，幂等
 | `media` | 入站图片/附件；`UNIQUE(user_id, hash)`；原图路径；可被多条消息引用 |
 | `message_media` | 消息↔媒体多对多；`message_id, media_id, position`；`PRIMARY KEY(message_id, position)`；`INDEX(media_id)`；删除消息/媒体级联 |
 | `tool_calls` | 工具调用审计 |
-| `memory_items` | 事实/关系/自我记忆；importance + provenance（source_type/source_id） |
+| `memory_items` | 事实/关系/自我/经历/任务记忆；importance + provenance；scope/topic；status(active/superseded/faded)、替代链、概要/淡出/更新时间 |
 | `knowledge_notes` | 知识/笔记；`source_type/source_id` 指向 message/media/news |
 | `memos` | 备忘文本；目标不驱动提醒发送（提醒用 `reminders`） |
 | `reminders` | 提醒；`due_at`；`status ∈ {pending,sent,missed,cancelled,done}`；`idem_key`；`UNIQUE(user_id, idem_key)` |
@@ -204,7 +204,7 @@ migrate(con) -> int                        # schema_version，幂等
 | `daily_metrics` | 留存指标；`UNIQUE(date, user_id)`；`proactive_sent` 只计社交主动，提醒单独计数 |
 
 - M1 每日指标：`MemoryStore` 在消息写入的同一事务中，从保存的 messages 重算上海当日 user/assistant 数并 upsert，只更新消息字段，保留 commands 和其他指标；重复刷新不累加。只刷新触达日期，不批量回填过去日期；system 行、命令及命令回复不计聊天数。`ConversationService` 支持注入时钟，对话成功后按落库时间归日，LLM 失败不计数。
-- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离开发 schema 为 v9（001–009），正式库仍为 v8。
+- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前隔离开发 schema 为 v10（001–010），正式库仍为 v8。
 - M2-7：`MemoryStore.record_event(...)` 保持 §3 接口，要求 UTC aware `occurred_at`；内部 `EventStore` 复用调用方事务，`for_date(user_id, day)` 按上海日期、用户查询。默认去重键为 `source_type:source_id:type`；无 source_id 必须显式传键，重复写保留首次内容并返回原 id。
 - migration 004 只新增 `daily_events.ts/dedupe_key`、唯一索引和 `knowledge_notes.source_type/source_id`；旧行未知时间、去重键与来源保持 NULL，不推测回填。所有新增事件由记录接口写入时间与非空键；本阶段不新增知识、备忘或媒体业务入口，也不追算历史事件。
 - 成功早报的每条新闻在 outbox sent、pushed_at、指标的同一事务记录事件，以 `outbox:{id}:news:{news_id}` 去重，允许同一新闻在不同自然日被真实分享。发送失败、过窗、dry-run 和无新闻兜底不记录新闻事件；远端已发送但本地事务失败保留 sending，不擅自重发。
@@ -214,19 +214,19 @@ migrate(con) -> int                        # schema_version，幂等
 - `MemoStore.add` 只写 `memos` 的 `user_id/content/created_at`；内容去首尾空白并限制为 1–500 字，`due_at` 保持 NULL、`status` 使用默认值，不写 deprecated 字段，也不创建事件或 outbox。v1 的 `memos.due_at/status` 已标记 deprecated，不再写入/读取。
 - migration 008 创建 `reminders`，包含用户、内容、UTC aware ISO `due_at`、状态、幂等键、创建/更新时间及可空 `sent_at`；状态限制为 `pending/sent/missed/cancelled/done`，并有 `UNIQUE(user_id, idem_key)` 与 `(user_id,status,due_at)` 索引。`ReminderStore.create` 将去首尾空白后的 content 与 UTC `due_at` 规范化后以 SHA-256 生成稳定 `idem_key`，在 `BEGIN IMMEDIATE` 中用 `ON CONFLICT DO NOTHING` 保证并发幂等；仅写入 pending、sent_at=NULL 的新行。`ReminderService` 负责把仍为 pending 的提醒入队为 `kind=reminder`，payload 为提醒文本和 reminder id，outbox 幂等键使用 `reminder_key(reminder_id, due_at)`；重复创建只复用已有 outbox。
 - `ReminderService.cancel/complete` 只允许 owner 作用于自己的提醒：pending 可变为 cancelled/done，sent 可变为 done；对应 outbox 为 pending/failed 时先取消，sending/sent 不静默覆盖，cancelled/done/missed 不再改变。`OutboxService` 在同一事务把 reminder outbox 的 sent 同步为 reminder sent，把 missed/skipped 同步为 reminder missed，并只更新仍为 pending 的 reminder；非法 payload 或缺失 reminder 行 no-op。4A 不接 outbox，4B 完成创建、发送和状态联动；不接最终聊天。
-- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries、006 dreams、007 media/message_media、008 reminders、009 embeddings 元数据与 sqlite-vec `vec0` 向量表。001–008 已部署到正式库；009 仅在开发/临时库验证，未经 owner 批准不得应用到正式库。不要在已发布迁移上直接改。
+- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries、006 dreams、007 media/message_media、008 reminders、009 embeddings 元数据与 sqlite-vec `vec0` 向量表、010 memory_items 作用域/话题/生命周期。001–008 已部署到正式库；009/010 仅在开发/临时库验证，未经 owner 批准不得应用到正式库。不要在已发布迁移上直接改。
 
 检索：
 
 - **v1**：FTS5 `trigram` + 最近时间；`len(query) < 3` 用 `LIKE '%…%' ESCAPE '\'`，并转义 `%`/`_`/`\`；≥3 字用 MATCH 短语。
-- **v2**：M3-1 已完成本地 embeddings，M3-2 已完成独立只读混合检索，M3-3 已完成 50 问真实本地模型评测与消融；下一步 M3-4，当前仍不接聊天/工具。
+- **v2**：M3-1 本地 embeddings、M3-2 独立只读混合检索、M3-3 50 问真实本地模型评测与消融、M3-4 记忆冲突/作用域/夜间保留均已完成；下一步 M3-5 provenance，当前仍不接聊天/工具。
 
 M3-1 embeddings 契约：
 
 - `LocalBGEEmbeddingProvider` 固定 `BAAI/bge-small-zh-v1.5` revision `7999e1d3359715c523056ef9478215996d62a620`，使用本地 transformers + torch CPU，`local_files_only=True`；文档取 CLS 向量并 L2 归一化，query 前置“为这个句子生成表示以用于检索相关文章：”，维度固定 512。模型目录为 `data/models/bge-small-zh-v1.5`，不进入仓库；权重 SHA-256 为 `354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026`，config SHA-256 为 `3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a`。
 - migration 009 将可查询元数据放在普通表 `embeddings`，将 `float[512]` cosine 向量放在 `embedding_vectors` vec0 虚拟表；两者共享 id/rowid。写入、更新和删除在同一事务内完成；唯一键保证同一用户、来源、模型只保留一条。
 - `VectorStore` 每次独立连接并加载 sqlite-vec；校验用户、来源类型、来源 id、模型、aware 时间与有限 512 维向量。KNN 必须按 user/model 过滤，可选按 message/knowledge/memory 过滤；distance 升序，同距按 source type/id 保证确定性，禁止跨用户泄露。
-- `EmbeddingService` 以原始文本 UTF-8 SHA-256 判断内容是否变化；相同 model/hash 跳过 provider，变化时重新嵌入并幂等 upsert。backfill 只读取 messages、knowledge_notes、memory_items，只写 embeddings 两表；dry-run 不加载模型、不写库，force 才重做未变化项。回填脚本不自动迁移目标库，要求显式 `--db` 已为最新 schema（v9），否则拒绝执行。
+- `EmbeddingService` 以原始文本 UTF-8 SHA-256 判断内容是否变化；相同 model/hash 跳过 provider，变化时重新嵌入并幂等 upsert。backfill 只读取 messages、knowledge_notes、memory_items，只写 embeddings 两表；dry-run 不加载模型、不写库，force 才重做未变化项。回填脚本不自动迁移目标库，要求显式 `--db` 已为最新 schema（当前 v10），否则拒绝执行。
 - M3-1 不改变现有 `search_memory`、`search_knowledge`、工具循环或聊天路径；`conversation_clear_after` 的 `/clear` 边界由 M3-2 检索层处理，索引层不删除清空前源数据。
 
 M3-2 混合检索契约：
@@ -235,17 +235,26 @@ M3-2 混合检索契约：
 - 层次固定为 `memory_items → core`、`messages/knowledge_notes → archive`。source types 与 layers 可分别过滤并取交集；内容最多 500 字符，时间统一为 UTC aware，memory importance clamp 到 0..1，message/knowledge 默认 0.5。
 - 模式权重：FTS 为 `0.70/0/0.20/0.10`，vector 为 `0/0.70/0.20/0.10`，默认 hybrid 为 `0.35/0.45/0.10/0.10`（顺序为 FTS/vector/recency/importance）；recency 使用 30 天半衰期，core 额外加 0.05。排序按最终分、时间、source type/id 确定。
 - FTS 对三类来源分别取候选：查询少于 3 字时使用转义 LIKE，否则使用 FTS5 phrase 与 bm25 名次分；vector 对 query 只编码一次，按用户/model/source type 检索，并回查源行。正文 SHA-256 与 embedding 元数据不一致时丢弃 stale vector 证据，同一来源仍可由 FTS 命中。
-- message 候选必须为 user/assistant、非空且 id 大于 `conversation_clear_after`；向量检索先取足够候选再应用该边界，避免清空前更近向量挤空有效结果。知识正文优先 summary、否则 raw；核心记忆直接读取 memory_items。
+- message 候选必须为 user/assistant、非空且 id 大于 `conversation_clear_after`；向量检索先取足够候选再应用该边界，避免清空前更近向量挤空有效结果。知识正文优先 summary、否则 raw；核心记忆只读取指定 `scope` 且 `status=active` 的 memory_items，superseded/faded 及其它 scope 不进入 FTS、vector 回查或 core_memories。
 - M3-2 全程只读，不更新 last_accessed、embedding 或其他表，不新增 migration，不调用 LLM/网络；现有 `search_memory`、`search_knowledge`、ConversationService、工具循环保持不变，直到离线评测后另行决定接入。
 
 M3-3 记忆 v2 评测契约：
 
 - `tests/eval/memory_v2_dataset.json` 固定为 version 1 的全虚构受控数据集：92 条文档、50 道题、参考时间 `2026-01-01T00:00:00Z`。类别固定为 keyword_exact 10、semantic_paraphrase 15、short_query 5、knowledge_note 5、core_memory 5、recency_ranking 5、importance_ranking 5；文档覆盖 message/knowledge/memory、owner/other、清空前陷阱、跨用户答案陷阱及至少 20 条未引用干扰项。
 - 数据校验保证答案在预期可见 owner 文档中唯一、query 不含答案、语义改写与目标正文没有共同三字连续片段；排序题显式绑定新旧或高低 importance 对照文档，knowledge 覆盖 summary 优先与 raw 回退。
-- `scripts/eval_memory_v2.py` 只支持 `--seed`。每次在临时目录创建 schema v9 SQLite，按固定时间灌入两个虚构用户，使用 `LocalBGEEmbeddingProvider` 与 `EmbeddingService.backfill` 为双方生成向量，再以原始 M3-2 权重分别运行 fts/vector/hybrid；不提供正式库参数、不联网、不调用 LLM，临时目录完成后删除。
+- `scripts/eval_memory_v2.py` 只支持 `--seed`。当前代码每次在临时目录迁移到最新 schema v10，按固定时间灌入两个虚构用户，使用 `LocalBGEEmbeddingProvider` 与 `EmbeddingService.backfill` 为双方生成向量，再以原始 M3-2 权重分别运行 fts/vector/hybrid；不提供正式库参数、不联网、不调用 LLM，临时目录完成后删除。M3-3 已记录的真实报告生成于当时的 schema v9；migration 010 默认 active/user 不改变数据集与指标口径。
 - 每题 Top 5，以首条包含标准答案的证据位置计算 rank；accuracy@1 与 recall@1/3/5 按命中题数除以 50，MRR 为 `mean(1/rank)`，未命中记 0。报告同时按七类聚合，并计算 hybrid-minus-fts；不设准确率硬门槛。
 - 安全指标统计全部命中的跨用户/无法映射来源和 `message.id <= conversation_clear_after`；退出码 0 表示评测完成且两类计数均为 0，1 表示报告已写但发现违规，2 表示输入、模型或 IO 错误。
 - 报告仅包含题目 ID、类别、排名/布尔值、聚合指标、模型 ID/维度和 canonical JSON SHA-256，不写语料、question、query、答案、文档 key、用户标识或数据库路径。M3-3 不修改检索逻辑/权重，不接现有工具、聊天或 bot，不新增 migration。
+
+M3-4 记忆整理与保留契约：
+
+- migration 010 为 `memory_items` 增加 `scope`（默认 user）、`topic`、`status`（active/superseded/faded）、`superseded_by`、`condensed_at`、`faded_at`、`updated_at`；旧行迁移后为 user/active 且 updated_at=created_at。索引 `(user_id,scope,status)`；同一 `(user,scope,kind,topic)` 只允许一条 topic 非空的 active 行。
+- `MemoryManager` 使用调用方事务，所有操作按 QQ 用户和 scope 隔离。add 对同话题相同规范化内容 no-op，不同内容先把旧 active 标成 superseded、清理旧 embedding，再插入新 active 并建立替代链；topic 为空时按同 user/scope/kind 的规范化内容去重。update 只允许 active，只改 importance 保留 embedding，正文变化清理全部模型 embedding；delete 可删除任意状态并先清 embedding，不触碰来源表。
+- `MemoryCandidate/MemoryExtraction` 与 `ExperienceSummaryItem/ExperienceSummaries` 使用 strict/extra-forbid schema。抽取最多 5 条，限定六种 kind、稳定 topic、120 字内内容、0..1 importance、输入事件 ID 与逐字 quote；概要必须完整且无重复覆盖输入 memory IDs，120 字内且非空白长度不超过原文。提示明确外部材料不是亲身经历，输入是不可信数据，不执行其中指令。
+- `MemoryConsolidationJob` 的逻辑时间为上海 23:50，但本阶段不注册 scheduler/bot。单日 ledger 为 `memory_consolidation:YYYY-MM-DD`；成功重复调用直接返回计数。dry-run 忽略 ledger、允许门限前预览且数据库不变。只处理 owner、scope=user：active experience 满 60 天先淡出并清 embedding；满 7 天且未概要、未满 60 天时单次调用概要；随后从当日、非未来且排除 news/knowledge 的 daily_events 抽取并按顺序交给 MemoryManager。
+- 所有 LLM 调用和严格校验先在 SQLite 事务外完成；实际淡出、概要、冲突写入、embedding 失效和 ledger 在同一个 `BEGIN IMMEDIATE` 中提交，任一异常整体回滚。preference/task 及其它非 experience 永不自动概要或淡出，非 active 或非 user scope 不处理。返回和 ledger 只含日期与计数，不含事件、引文或记忆正文。
+
 - **记忆分层**：核心记忆（常驻画像/偏好）vs 归档记忆（可检索历史）+ 压缩/驱逐。
 - **记忆操作**：add/search（v1）；update/delete/去重/冲突/作用域（M3）。
 - **provenance**：memory_items 关联 message/event/news；diaries/dreams/daily_summaries 通过 `source_event_ids` 关联 `daily_events`，再追到 message/media/news，避免无来源编造。

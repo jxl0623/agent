@@ -41,7 +41,7 @@ python -m scripts.eval_recall --db data/agent.db
 python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"
 ```
 
-脚本只支持 `--seed`：每次创建并迁移临时 SQLite，灌入两个虚构用户，为两者生成本地向量，完成后删除临时目录。默认报告写入 gitignored 的 `data/eval/results/`；报告只保存题目 ID、类别、排名、布尔判断、聚合指标、模型信息与数据摘要，不写语料、query、答案、文档 key 或用户标识。
+脚本只支持 `--seed`：每次创建并迁移临时 SQLite（当前开发 schema v10），灌入两个虚构用户，为两者生成本地向量，完成后删除临时目录。下方 M3-3 历史真实报告生成于当时的 schema v9；migration 010 的默认 user/active 不改变数据集或指标口径。默认报告写入 gitignored 的 `data/eval/results/`；报告只保存题目 ID、类别、排名、布尔判断、聚合指标、模型信息与数据摘要，不写语料、query、答案、文档 key 或用户标识。
 
 退出码：0 = 完成且跨用户泄漏、清空边界违规均为 0；1 = 完成并写报告但发现安全违规；2 = 数据、模型或 IO 错误。不设置准确率硬门槛。
 
@@ -55,4 +55,4 @@ python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-s
 | vector | 0.78 | 0.78 | 0.92 | 0.94 | 0.8483 | 0 | 0 |
 | hybrid | 0.58 | 0.58 | 0.82 | 0.90 | 0.7167 | 0 | 0 |
 
-hybrid 相比 fts：accuracy@1/recall@1 `+0.10`、recall@3 `+0.14`、recall@5 `+0.20`、MRR `+0.1317`。语义改写类别中，fts recall@5 为 `0`，vector 为 `0.80`，hybrid 为 `0.667`；当前数据上 vector 单模式总体最高，后续 M3-4 前不据此修改既定权重或接入聊天。
+hybrid 相比 fts：accuracy@1/recall@1 `+0.10`、recall@3 `+0.14`、recall@5 `+0.20`、MRR `+0.1317`。语义改写类别中，fts recall@5 为 `0`，vector 为 `0.80`，hybrid 为 `0.667`；当前数据上 vector 单模式总体最高；M3-4 未修改既定权重或接入聊天，后续阶段仍不得为历史分数改数据集或检索口径。

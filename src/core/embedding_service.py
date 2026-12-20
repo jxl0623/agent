@@ -141,7 +141,7 @@ class EmbeddingService:
                 rows.extend(
                     ("memory", row["id"], row["content"])
                     for row in con.execute(
-                        "SELECT id,content FROM memory_items WHERE user_id=? ORDER BY id",
+                        "SELECT id,content FROM memory_items WHERE user_id=? AND status='active' ORDER BY id",
                         (internal_user_id,),
                     )
                 )

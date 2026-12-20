@@ -61,7 +61,7 @@ def run(awaitable):
 def db_path(tmp_path):
     path = tmp_path / "hybrid.db"
     with closing(connect(path)) as con:
-        assert migrate(con) == 9
+        assert migrate(con) == 10
     return path
 
 
@@ -102,15 +102,15 @@ def add_knowledge(
 
 def add_memory(
     path, content, *, kind="fact", importance=0.5, qq="owner", created_at=NOW,
-    source_type=None, source_id=None, last_accessed=None,
+    source_type=None, source_id=None, last_accessed=None, scope="user", status="active",
 ):
     user_id = add_user(path, qq)
     value = created_at if isinstance(created_at, str) else created_at.isoformat()
     with closing(connect(path)) as con, con:
         cursor = con.execute(
-            "INSERT INTO memory_items(user_id,kind,content,importance,source_type,source_id,created_at,last_accessed) "
-            "VALUES (?,?,?,?,?,?,?,?)",
-            (user_id, kind, content, importance, source_type, source_id, value, last_accessed),
+            "INSERT INTO memory_items(user_id,kind,content,importance,source_type,source_id,created_at,last_accessed,scope,status,updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (user_id, kind, content, importance, source_type, source_id, value, last_accessed, scope, status, value),
         )
         return cursor.lastrowid
 
@@ -606,3 +606,42 @@ def test_all_modes_and_core_memories_are_read_only(db_path):
         assert run(retriever.search("owner", "只读检索", mode=mode, now=NOW))
     assert retriever.core_memories("owner")
     assert snapshot(db_path) == before
+
+@pytest.mark.parametrize("mode", ["fts", "vector", "hybrid"])
+def test_memory_search_filters_status_scope_and_user_in_all_modes(db_path, mode):
+    active = add_memory(db_path, "作用域线索 当前用户有效记忆")
+    superseded = add_memory(db_path, "作用域线索 已替代记忆", status="superseded")
+    faded = add_memory(db_path, "作用域线索 已淡出记忆", status="faded")
+    project = add_memory(db_path, "作用域线索 项目范围记忆", scope="project:x")
+    other = add_memory(db_path, "作用域线索 其他用户记忆", qq="other")
+    embedder, _provider = service(db_path, FakeProvider(queries={"作用域线索": unit()}))
+    for qq, memory_id, content in [
+        ("owner", active, "作用域线索 当前用户有效记忆"),
+        ("owner", superseded, "作用域线索 已替代记忆"),
+        ("owner", faded, "作用域线索 已淡出记忆"),
+        ("owner", project, "作用域线索 项目范围记忆"),
+        ("other", other, "作用域线索 其他用户记忆"),
+    ]:
+        index_text(embedder, qq, "memory", memory_id, content)
+    retriever = HybridRetriever(db_path, embedder if mode != "fts" else None, mode=mode)
+    default_hits = run(retriever.search(
+        "owner", "作用域线索", mode=mode, source_types=["memory"], now=NOW,
+    ))
+    project_hits = run(retriever.search(
+        "owner", "作用域线索", mode=mode, source_types=["memory"], scope="project:x", now=NOW,
+    ))
+    assert [hit.source_id for hit in default_hits] == [active]
+    assert [hit.source_id for hit in project_hits] == [project]
+    assert [item.memory_id for item in retriever.core_memories("owner")] == [active]
+    assert [item.memory_id for item in retriever.core_memories("owner", scope="project:x")] == [project]
+
+
+def test_memory_scope_validation_precedes_embedder(db_path):
+    embedder, provider = service(db_path)
+    retriever = HybridRetriever(db_path, embedder)
+    for scope in ("", "   ", None, 1):
+        with pytest.raises(ValueError):
+            run(retriever.search("owner", "query", scope=scope, now=NOW))
+    with pytest.raises(ValueError):
+        retriever.core_memories("owner", scope=" ")
+    assert provider.query_calls == []

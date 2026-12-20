@@ -266,7 +266,7 @@ class HybridRetriever:
 
     def _fts_candidates(
         self, con, user_id: str, query: str, candidate_limit: int,
-        source_types: tuple[str, ...], clear_after: int,
+        source_types: tuple[str, ...], clear_after: int, scope: str,
     ) -> dict[tuple[str, int], _Candidate]:
         result: dict[tuple[str, int], _Candidate] = {}
         use_like = len(query) < 3
@@ -312,18 +312,18 @@ class HybridRetriever:
                 if use_like:
                     sql = (
                         f"SELECT {columns} FROM memory_items m JOIN users u ON u.id=m.user_id "
-                        "WHERE u.qq=? AND trim(m.content)<>'' AND m.content LIKE ? ESCAPE '\\' "
-                        "ORDER BY m.created_at DESC,m.id DESC LIMIT ?"
+                        "WHERE u.qq=? AND m.scope=? AND m.status='active' AND trim(m.content)<>'' "
+                        "AND m.content LIKE ? ESCAPE '\\' ORDER BY m.created_at DESC,m.id DESC LIMIT ?"
                     )
-                    params = (user_id, pattern, candidate_limit)
+                    params = (user_id, scope, pattern, candidate_limit)
                 else:
                     sql = (
                         f"SELECT {columns} FROM memory_items_fts JOIN memory_items m "
                         "ON m.id=memory_items_fts.rowid JOIN users u ON u.id=m.user_id "
-                        "WHERE u.qq=? AND trim(m.content)<>'' AND memory_items_fts MATCH ? "
-                        "ORDER BY bm25(memory_items_fts),m.created_at DESC,m.id DESC LIMIT ?"
+                        "WHERE u.qq=? AND m.scope=? AND m.status='active' AND trim(m.content)<>'' "
+                        "AND memory_items_fts MATCH ? ORDER BY bm25(memory_items_fts),m.created_at DESC,m.id DESC LIMIT ?"
                     )
-                    params = (user_id, phrase, candidate_limit)
+                    params = (user_id, scope, phrase, candidate_limit)
             for rank, row in enumerate(con.execute(sql, params).fetchall()):
                 candidate = self._candidate(source_type, row)
                 if candidate is not None:
@@ -333,7 +333,7 @@ class HybridRetriever:
         return result
 
     def _source_candidate(
-        self, con, user_id: str, source_type: str, source_id: int, clear_after: int,
+        self, con, user_id: str, source_type: str, source_id: int, clear_after: int, scope: str,
     ) -> _Candidate | None:
         columns = self._select_columns(source_type)
         if source_type == "message":
@@ -352,14 +352,14 @@ class HybridRetriever:
         else:
             row = con.execute(
                 f"SELECT {columns} FROM memory_items m JOIN users u ON u.id=m.user_id "
-                "WHERE u.qq=? AND m.id=? AND trim(m.content)<>''",
-                (user_id, source_id),
+                "WHERE u.qq=? AND m.id=? AND m.scope=? AND m.status='active' AND trim(m.content)<>''",
+                (user_id, source_id, scope),
             ).fetchone()
         return self._candidate(source_type, row) if row is not None else None
 
     async def _vector_candidates(
         self, con, user_id: str, query: str, candidate_limit: int,
-        source_types: tuple[str, ...], clear_after: int,
+        source_types: tuple[str, ...], clear_after: int, scope: str,
     ) -> dict[tuple[str, int], _Candidate]:
         total = con.execute(
             "SELECT count(*) FROM embeddings e JOIN users u ON u.id=e.user_id "
@@ -372,7 +372,7 @@ class HybridRetriever:
         result: dict[tuple[str, int], _Candidate] = {}
         for hit in hits:
             candidate = self._source_candidate(
-                con, user_id, hit.source_type, hit.source_id, clear_after,
+                con, user_id, hit.source_type, hit.source_id, clear_after, scope,
             )
             if candidate is None or candidate.content_hash != hit.content_hash:
                 continue
@@ -393,6 +393,7 @@ class HybridRetriever:
         mode: str | None = None,
         layers: Sequence[str] | None = None,
         source_types: Sequence[str] | None = None,
+        scope: str = "user",
         now: datetime | None = None,
     ) -> list[HybridHit]:
         user_id = _nonempty(user_id, "user_id")
@@ -408,6 +409,7 @@ class HybridRetriever:
             raise ValueError("embedder is required")
         normalized_layers = _sequence(layers, name="layers", allowed=LAYERS)
         normalized_sources = _sequence(source_types, name="source_types", allowed=SOURCE_TYPES)
+        scope = _nonempty(scope, "scope")
         current = _aware(now if now is not None else self.clock(), "now")
         if normalized_layers == () or normalized_sources == ():
             return []
@@ -420,14 +422,14 @@ class HybridRetriever:
             clear_after = self._clear_after(con, user_id)
             fts = (
                 self._fts_candidates(
-                    con, user_id, query, candidate_limit, allowed_sources, clear_after,
+                    con, user_id, query, candidate_limit, allowed_sources, clear_after, scope,
                 )
                 if effective_mode in {"fts", "hybrid"}
                 else {}
             )
             vector = (
                 await self._vector_candidates(
-                    con, user_id, query, candidate_limit, allowed_sources, clear_after,
+                    con, user_id, query, candidate_limit, allowed_sources, clear_after, scope,
                 )
                 if effective_mode in {"vector", "hybrid"}
                 else {}
@@ -493,16 +495,19 @@ class HybridRetriever:
         ))
         return results[:limit]
 
-    def core_memories(self, user_id: str, limit: int = 5) -> list[CoreMemory]:
+    def core_memories(
+        self, user_id: str, limit: int = 5, *, scope: str = "user",
+    ) -> list[CoreMemory]:
         user_id = _nonempty(user_id, "user_id")
+        scope = _nonempty(scope, "scope")
         if type(limit) is not int or not 1 <= limit <= MAX_LIMIT:
             raise ValueError("limit must be between 1 and 50")
         with closing(connect(self.db_path)) as con:
             rows = con.execute(
                 "SELECT m.id,m.kind,m.content,m.importance,m.source_type,m.source_id,m.created_at "
                 "FROM memory_items m JOIN users u ON u.id=m.user_id "
-                "WHERE u.qq=? AND trim(m.content)<>''",
-                (user_id,),
+                "WHERE u.qq=? AND m.scope=? AND m.status='active' AND trim(m.content)<>''",
+                (user_id, scope),
             ).fetchall()
         memories = []
         for row in rows:
@@ -522,4 +527,3 @@ class HybridRetriever:
             -item.importance, -item.occurred_at.timestamp(), -item.memory_id,
         ))
         return memories[:limit]
-

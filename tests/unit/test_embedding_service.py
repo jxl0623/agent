@@ -260,3 +260,25 @@ def test_backfill_script_dry_run_does_not_load_model_or_write(db_path, monkeypat
     assert '"dry_run": true' in output
     assert '"would_embed": 5' in output
     assert "message near" not in output
+
+
+def test_backfill_memory_only_scans_active_rows(db_path):
+    with closing(connect(db_path)) as con, con:
+        con.execute("INSERT INTO users(qq,created_at) VALUES ('owner',?)", (NOW.isoformat(),))
+        uid = con.execute("SELECT id FROM users WHERE qq='owner'").fetchone()[0]
+        for status, content in [
+            ("active", "active memory"),
+            ("superseded", "superseded memory"),
+            ("faded", "faded memory"),
+        ]:
+            con.execute(
+                "INSERT INTO memory_items(user_id,kind,content,importance,created_at,scope,status,updated_at) "
+                "VALUES (?,?,?,?,?,'user',?,?)",
+                (uid, "experience", content, 0.5, NOW.isoformat(), status, NOW.isoformat()),
+            )
+    provider = FakeProvider()
+    service = EmbeddingService(db_path, provider)
+    result = run(service.backfill("owner", source_types=("memory",), now=NOW))
+    assert result["scanned"] == result["embedded"] == 1
+    assert provider.document_calls == [["active memory"]]
+    assert service.store.count(user_id="owner", source_type="memory") == 1

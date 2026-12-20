@@ -46,9 +46,9 @@ def test_v7_to_v8_preserves_data_creates_schema_and_backup(tmp_path):
         con.execute("INSERT INTO memos(user_id, content, created_at) VALUES (1, 'keep memo', ?)", (NOW.isoformat(),))
         con.commit()
 
-        assert migrate(con) == LATEST_VERSION == 9
-        assert migrate(con) == 9
-        assert [row[0] for row in con.execute("SELECT version FROM schema_version ORDER BY version")] == list(range(1, 10))
+        assert migrate(con) == LATEST_VERSION == 10
+        assert migrate(con) == 10
+        assert [row[0] for row in con.execute("SELECT version FROM schema_version ORDER BY version")] == list(range(1, 11))
         assert con.execute("SELECT content FROM memos").fetchone()[0] == "keep memo"
         columns = {row[1] for row in con.execute("PRAGMA table_info(reminders)")}
         assert columns == {
