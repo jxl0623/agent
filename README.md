@@ -2,7 +2,7 @@
 
 > 一个运行在 QQ 上的主动式 AI 伴侣：长期记忆、主动日程、夜间反思与数字生活。
 
-**当前状态：M2 已在运行实例完成部署与真机验收；M3-1～M3-5、M4-1 已在隔离开发分支完成。** 开发 schema 为 v12，正式库仍为 schema v8；migration 009–012 尚未部署。M4-1 已完成调度器按 job/run_date 独立认领与 outbox sending 超时终态回收，未提交、未推送、未部署。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
+**当前状态：M2 已在运行实例完成部署与真机验收；M3-1～M3-5、M4-1 已在隔离开发分支完成。** 开发 schema 为 v12，正式库仍为 schema v8；migration 009–012 尚未部署。M4-1 已完成调度器按 job/run_date 独立认领与 outbox sending 超时终态回收；已提交 `252bcce`（未推送），未部署。完整状态与部署记录见 [HANDOFF.md](HANDOFF.md)。
 
 ---
 
@@ -85,7 +85,7 @@ migration 011 将开发 schema 升至 v11，新增 `memory_sources`，为一条�
 
 migration 012 将开发 schema 升至 v12，为 outbox 增加可空 `sending_since`。发送认领时记录时间，成功、已知失败或取消 pending/failed 时清空；每次非 dry-run flush 先回收无有效时间戳或已满 300 秒的 sending，写成终态 `failed`、`attempts=3`、`last_error=StaleSending`。这类发送结果未知，因此不自动重发、不补写 sent/pushed_at/事件/社交指标；提醒仅把仍 pending 的 reminder 同步为 missed，并解除同用户队列阻塞。
 
-SchedulerService 已删除全表 running 锁，只按 `(job,run_date)` 在 `BEGIN IMMEDIATE` 中原子认领；同一任务仍不重复执行，failed 可由再次触发重跑，同进程不同任务仍由 `_owner_lock` 串行。不同 SchedulerService 实例可执行不同任务；进程硬退出遗留的同一任务 running 恢复留给 M4-2。本轮新增 11 项离线测试，全量 `1126 passed, 2 skipped`；未新增自动调度重试，未提交、未推送、未部署。
+SchedulerService 已删除全表 running 锁，只按 `(job,run_date)` 在 `BEGIN IMMEDIATE` 中原子认领；同一任务仍不重复执行，failed 可由再次触发重跑，同进程不同任务仍由 `_owner_lock` 串行。不同 SchedulerService 实例可执行不同任务；进程硬退出遗留的同一任务 running 恢复留给 M4-2。本轮新增 11 项离线测试，全量 `1126 passed, 2 skipped`；未新增自动调度重试；已提交 `252bcce`（未推送），未部署。
 
 ## 目标架构
 
@@ -205,7 +205,7 @@ python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-s
 | M2.5 | 多模态图片 v1（入站）：图片理解/存储/进回顾 | 已部署并完成真机图片理解验收（2026-12-19，本地路径；媒体关联与图片事件通过；URL 路径待验） |
 | M2.6 | 工具调用 v1：备忘/提醒、检索、链接总结、新闻筛选 + 审计 | 已部署并完成真机验收（2026-12-19：备忘、提醒送达、链接总结、get_news 空结果→summarize_url、图片；search_* 与 get_news 命中路径未真机验） |
 | M3 | 记忆 v2：本地 embedding、混合检索、50 问评测、夜间整理/保留、provenance | 开发完成：M3-1～M3-5 已完成，schema v11；未部署，M3-5 已提交 `5fa6893`（未推送） |
-| M4 | 调度可靠性 + 故障注入 + 监控/备份 | 进行中：M4-1 已完成，开发 schema v12；未提交、未推送、未部署；下一步 M4-2 |
+| M4 | 调度可靠性 + 故障注入 + 监控/备份 | 进行中：M4-1 已完成（已提交 `252bcce`，未推送），开发 schema v12；未部署；下一步 M4-2 |
 | M5 | 30 天常开实验 + 留存分析 + 简历材料 | 待开始（需常开主机） |
 
 > 30 天实验暂缓：当前本地开发；M2.5 多模态 v1 + M2.6 工具调用 v1 完成后，等待 owner 提供常开主机再开始计时。
