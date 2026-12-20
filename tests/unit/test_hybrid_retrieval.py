@@ -22,7 +22,7 @@ from src.core.hybrid_retrieval import (
     HybridRetriever,
 )
 from src.core.vector_store import EMBEDDING_DIM, VectorStore
-from src.storage.db import connect, migrate
+from src.storage.db import LATEST_VERSION, connect, migrate
 
 
 NOW = datetime(2026, 12, 19, 4, 0, tzinfo=timezone.utc)
@@ -61,7 +61,7 @@ def run(awaitable):
 def db_path(tmp_path):
     path = tmp_path / "hybrid.db"
     with closing(connect(path)) as con:
-        assert migrate(con) == 10
+        assert migrate(con) == LATEST_VERSION
     return path
 
 

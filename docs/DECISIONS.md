@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D51` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D52` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -58,5 +58,6 @@
 | D50 | 2026-12-19 | M3-3 使用 50 题全虚构受控数据集、固定参考时间和临时 schema v9 SQLite，以真实本地 BGE 对 fts/vector/hybrid 做三模式消融；报告不保存语料、query、答案、用户标识，不设准确率硬门槛，不修改 M3-2 权重且不接工具/聊天 | 固定数据与时间使结果可复现，跨用户与 `/clear` 陷阱验证安全边界；先如实记录证据召回数据，再由后续阶段决定是否调整或接入，避免为分数改算法或污染生产路径 |
 
 | D51 | 2026-12-19 | M3-4 通过 migration 010 为 memory_items 增加 scope/topic/status 与替代、概要、淡出时间；同话题新记忆覆盖旧 active 但保留 superseded 行，正文变更同步失效 embedding；仅 experience 自动执行 7 天概要、60 天淡出，其余 kind 长期保留；LLM 抽取/概要使用严格 schema、来源 ID/逐字引文接地和单次修复，夜间 job 以单事务 ledger 幂等但本阶段不注册调度器/bot | 保留旧版本与来源链便于审计和后续 provenance，scope 避免项目记忆污染默认画像；分离 LLM 生成与数据库事务避免长事务，严格接地降低外部材料或提示注入被误写为亲身经历的风险；先离线验证保留策略再接入运行路径 |
+| D52 | 2026-12-20 | M3-5 通过 migration 011 新增 `memory_sources`，为每条记忆保存一个或多个来源 daily_event 与逐字引文；MemoryManager 在写入前校验事件归属/引文并让 unchanged 追加新来源且保留首次引文；夜间整理落库抽取 quote；新增只读 provenance resolve/audit，兼容旧 memory_items link 并沿 daily_event/knowledge 解析到原始来源；本阶段不接聊天/工具/调度器、不部署 | 旧记忆没有可信引文时不回填，避免编造来源；多来源表保留跨天重复证据和 superseded 历史，严格用户归属与缺失状态避免跨用户泄漏；只读聚合审计不暴露正文或引文，可在接入前离线验证完整性 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D51 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D52 只记录决策与理由，不重复规则细节。

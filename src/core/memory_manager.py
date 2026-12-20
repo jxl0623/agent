@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from numbers import Real
@@ -32,6 +33,12 @@ class MemoryRecord:
     superseded_by: int | None
     condensed_at: datetime | None
     faded_at: datetime | None
+
+
+@dataclass(frozen=True)
+class MemorySource:
+    event_id: int
+    quote: str
 
 
 @dataclass(frozen=True)
@@ -138,11 +145,52 @@ class MemoryManager:
             (internal_user_id, memory_id),
         )
 
+    def _validate_sources(
+        self, user_id: str, sources: Sequence[MemorySource] | None,
+    ) -> tuple[MemorySource, ...]:
+        if sources is None:
+            return ()
+        try:
+            normalized = tuple(sources)
+        except TypeError:
+            raise ValueError("sources must be a sequence") from None
+        event_ids: set[int] = set()
+        for source in normalized:
+            if not isinstance(source, MemorySource):
+                raise ValueError("sources must contain MemorySource values")
+            if type(source.event_id) is not int or source.event_id <= 0:
+                raise ValueError("source event_id must be a positive integer")
+            if not isinstance(source.quote, str) or not source.quote.strip():
+                raise ValueError("source quote must be nonempty")
+            if source.event_id in event_ids:
+                raise ValueError("source event_id must be unique")
+            event_ids.add(source.event_id)
+            row = self.con.execute(
+                "SELECT e.content FROM daily_events e JOIN users u ON u.id=e.user_id "
+                "WHERE u.qq=? AND e.id=?",
+                (user_id, source.event_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("source event does not belong to user")
+            if source.quote not in row["content"]:
+                raise ValueError("source quote must be copied verbatim from event")
+        return normalized
+
+    def _add_sources(
+        self, memory_id: int, sources: tuple[MemorySource, ...], timestamp: str,
+    ) -> None:
+        for source in sources:
+            self.con.execute(
+                "INSERT INTO memory_sources(memory_id,event_id,quote,created_at) "
+                "VALUES (?,?,?,?) ON CONFLICT(memory_id,event_id) DO NOTHING",
+                (memory_id, source.event_id, source.quote, timestamp),
+            )
+
     def add(
         self, user_id: str, kind: str, content: str, *, scope: str = "user",
         topic: str | None = None, importance: float = 0.5,
         source_type: str | None = None, source_id: int | None = None,
-        now: datetime | None = None,
+        sources: Sequence[MemorySource] | None = None, now: datetime | None = None,
     ) -> MemoryMutation:
         user_id = _text(user_id, "user_id")
         kind = _text(kind, "kind", MAX_KIND_CHARS)
@@ -152,6 +200,13 @@ class MemoryManager:
         importance = _importance(importance)
         source_type = _optional_text(source_type, "source_type")
         source_id = _source_id(source_id)
+        normalized_sources = self._validate_sources(user_id, sources)
+        if normalized_sources:
+            canonical = ("daily_event", normalized_sources[0].event_id)
+            if source_type is None and source_id is None:
+                source_type, source_id = canonical
+            elif (source_type, source_id) != canonical:
+                raise ValueError("source_type/source_id must match the first memory source")
         current = _now(now)
         timestamp = utc_text(current)
 
@@ -178,6 +233,7 @@ class MemoryManager:
                     existing = row
                     break
         if existing is not None and _normalized_content(existing["content"]) == _normalized_content(content):
+            self._add_sources(int(existing["id"]), normalized_sources, timestamp)
             return MemoryMutation(self._record(existing), "unchanged")
 
         superseded_id = None
@@ -196,6 +252,7 @@ class MemoryManager:
              scope, topic, timestamp),
         )
         memory_id = int(cursor.lastrowid)
+        self._add_sources(memory_id, normalized_sources, timestamp)
         if superseded_id is not None:
             self.con.execute(
                 "UPDATE memory_items SET superseded_by=? WHERE id=?",
@@ -269,6 +326,7 @@ class MemoryManager:
         if row is None:
             return False
         self._delete_embeddings(int(row["user_id"]), memory_id)
+        self.con.execute("DELETE FROM memory_sources WHERE memory_id=?", (memory_id,))
         self.con.execute("DELETE FROM memory_items WHERE id=?", (memory_id,))
         return True
 

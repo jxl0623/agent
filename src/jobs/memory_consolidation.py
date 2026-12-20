@@ -15,7 +15,7 @@ from src.core.memory_consolidation import (
     extract_memories,
     summarize_experiences,
 )
-from src.core.memory_manager import MemoryManager
+from src.core.memory_manager import MemoryManager, MemorySource
 from src.core.metrics import SHANGHAI, utc_text
 from src.providers.llm import JsonLLMProvider
 from src.storage.db import connect
@@ -209,6 +209,7 @@ class MemoryConsolidationJob:
                         importance=candidate.importance,
                         source_type="daily_event",
                         source_id=candidate.source_event_id,
+                        sources=[MemorySource(candidate.source_event_id, candidate.quote)],
                         now=current,
                     )
                     result[mutation.action] += 1

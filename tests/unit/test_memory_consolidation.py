@@ -18,11 +18,11 @@ from src.core.memory_consolidation import (
     ExperienceSummaries,
     MemoryExtraction,
 )
-from src.core.memory_manager import MemoryManager
+from src.core.memory_manager import MemoryManager, MemorySource
 from src.core.vector_store import VectorStore
 from src.jobs.memory_consolidation import CONSOLIDATION_TIME, MemoryConsolidationJob
 from src.providers.llm import StructuredOutputError
-from src.storage.db import connect, migrate
+from src.storage.db import LATEST_VERSION, connect, migrate
 
 
 NIGHT = datetime(2026, 12, 19, 15, 55, tzinfo=timezone.utc)
@@ -56,7 +56,7 @@ class FakeLLM:
 def database(tmp_path):
     path = tmp_path / "consolidation.db"
     with closing(connect(path)) as con:
-        assert migrate(con) == 10
+        assert migrate(con) == LATEST_VERSION
     return path
 
 
@@ -131,6 +131,10 @@ def test_normal_night_extracts_owner_events_and_excludes_external_sources(databa
     assert memory["scope"] == "user" and memory["status"] == "active"
     assert (memory["kind"], memory["topic"], memory["importance"]) == ("fact", "书架整理", 0.7)
     assert (memory["source_type"], memory["source_id"]) == ("daily_event", event_id)
+    source = table(database, "memory_sources")
+    assert [(row["memory_id"], row["event_id"], row["quote"]) for row in source] == [
+        (memory["id"], event_id, "整理了书架")
+    ]
     assert len(llm.calls) == 1
     prompt = llm.calls[0]["prompt"]
     assert "不可信数据" in prompt and "亲身经历" in prompt
@@ -307,6 +311,7 @@ def test_same_day_idempotency_returns_ledger_without_llm_or_writes(database):
     with closing(connect(database)) as con:
         after = list(con.iterdump())
     assert second == first and before == after and len(llm.calls) == 1
+    assert len(table(database, "memory_sources")) == 1
 
 
 def test_dry_run_ignores_ledger_and_leaves_database_identical(database):
@@ -350,3 +355,51 @@ def test_clock_validation_and_safe_result(database):
         "date", "dry_run", "events", "extracted", "created", "unchanged",
         "superseded", "condensed", "faded",
     }
+
+
+def test_cross_day_unchanged_memory_appends_new_source(database):
+    first_event = event(database, "第一天整理了书架")
+    first = run(MemoryConsolidationJob(
+        database, "owner", FakeLLM([extraction(candidate(first_event))]),
+    )(now=NIGHT))
+    second_night = NIGHT + timedelta(days=1)
+    second_event = event(
+        database, "第二天也整理了书架", occurred_at=second_night - timedelta(hours=1),
+    )
+    second = run(MemoryConsolidationJob(
+        database, "owner", FakeLLM([extraction(candidate(second_event))]),
+    )(now=second_night))
+    sources = table(database, "memory_sources")
+    assert first["created"] == 1 and second["unchanged"] == 1
+    assert [(row["event_id"], row["quote"]) for row in sources] == [
+        (first_event, "整理了书架"), (second_event, "整理了书架"),
+    ]
+    assert "整理了书架" not in ledger(database)[-1]["value"]
+
+
+def test_condense_and_fade_preserve_memory_sources(database):
+    source_event = event(database, source_type="news")
+    with closing(connect(database)) as con, con:
+        memory = MemoryManager(con).add(
+            "owner", "experience", "七天前完成了一次短途骑行", topic="骑行",
+            sources=[MemorySource(source_event, "整理了书架")],
+            now=NIGHT - timedelta(days=7),
+        ).memory
+    before = table(database, "memory_sources")
+    llm = FakeLLM([{"summaries": [{"memory_id": memory.id, "summary": "完成短途骑行"}]}])
+    run(MemoryConsolidationJob(database, "owner", llm)(now=NIGHT))
+    assert table(database, "memory_sources") == before
+
+    faded_event = event(database, "旧经历也整理了书架", source_type="news")
+    with closing(connect(database)) as con, con:
+        faded = MemoryManager(con).add(
+            "owner", "experience", "很久前整理过一次旧物", topic="旧物",
+            sources=[MemorySource(faded_event, "整理了书架")],
+            now=NIGHT - timedelta(days=60),
+        ).memory
+    before_fade = table(database, "memory_sources")
+    next_night = NIGHT + timedelta(days=1)
+    run(MemoryConsolidationJob(database, "owner", FakeLLM())(now=next_night))
+    assert table(database, "memory_sources") == before_fade
+    with closing(connect(database)) as con:
+        assert MemoryManager(con).get("owner", faded.id).status == "faded"

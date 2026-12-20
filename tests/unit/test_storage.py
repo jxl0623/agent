@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from src.storage.db import LATEST_VERSION, MIGRATIONS, connect, migrate
+from src.storage.db import LATEST_VERSION, MIGRATIONS, connect, load_sqlite_vec, migrate
 
 
 TABLES = {
@@ -11,6 +11,7 @@ TABLES = {
     "diaries", "dreams", "agent_state", "agent_projects", "interests", "outbox",
     "job_runs", "daily_metrics", "reminders", "messages_fts", "memory_items_fts",
     "knowledge_notes_fts", "media_fts", "embeddings", "embedding_vectors",
+    "memory_sources",
 }
 
 
@@ -247,3 +248,34 @@ def test_outbox_migration_failure_rolls_back_alter_and_preserves_backup(tmp_path
         assert len(list(tmp_path.glob('rollback.db.*.bak'))) == 1
     finally:
         con.close()
+
+
+def test_v10_to_v11_preserves_memory_rows_without_provenance_backfill(tmp_path):
+    path = tmp_path / "v10-to-v11.db"
+    con = connect(path)
+    try:
+        for version in range(1, 11):
+            if version == 9:
+                load_sqlite_vec(con)
+            con.executescript(MIGRATIONS[version].read_text(encoding="utf-8"))
+            con.execute(
+                "INSERT INTO schema_version(version,applied_at) VALUES (?,'t')", (version,)
+            )
+        con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
+        con.execute(
+            "INSERT INTO memory_items(user_id,kind,content,created_at,scope,status,updated_at) "
+            "VALUES (1,'fact','旧记忆','t','user','active','t')"
+        )
+        con.commit()
+        assert migrate(con) == LATEST_VERSION == 11
+        assert con.execute("SELECT content FROM memory_items").fetchone()[0] == "旧记忆"
+        assert con.execute("SELECT count(*) FROM memory_sources").fetchone()[0] == 0
+    finally:
+        con.close()
+    backups = list(tmp_path.glob("v10-to-v11.db.*.bak"))
+    assert len(backups) == 1
+    with sqlite3.connect(backups[0]) as backup:
+        assert backup.execute("SELECT max(version) FROM schema_version").fetchone()[0] == 10
+        assert backup.execute(
+            "SELECT name FROM sqlite_master WHERE name='memory_sources'"
+        ).fetchone() is None

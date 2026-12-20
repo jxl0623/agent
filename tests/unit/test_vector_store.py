@@ -42,9 +42,9 @@ def test_migration_009_from_nonempty_v8_backs_up_preserves_and_is_repeatable(tmp
         with con:
             con.execute("INSERT INTO users(qq,created_at) VALUES ('owner',?)", (NOW.isoformat(),))
             con.execute("INSERT INTO messages(user_id,role,content,ts) VALUES (1,'user','keep',?)", (NOW.isoformat(),))
-        assert migrate(con) == LATEST_VERSION == 10
-        assert migrate(con) == 10
-        assert [row[0] for row in con.execute("SELECT version FROM schema_version ORDER BY version")] == list(range(1, 11))
+        assert migrate(con) == LATEST_VERSION == 11
+        assert migrate(con) == LATEST_VERSION
+        assert [row[0] for row in con.execute("SELECT version FROM schema_version ORDER BY version")] == list(range(1, LATEST_VERSION + 1))
         assert con.execute("SELECT content FROM messages").fetchone()[0] == "keep"
         names = {row[0] for row in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         assert {"embeddings", "embedding_vectors"} <= names

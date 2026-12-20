@@ -18,7 +18,7 @@ VECTOR = [1.0] + [0.0] * 511
 def database(tmp_path):
     path = tmp_path / "memory.db"
     with closing(connect(path)) as con:
-        assert migrate(con) == 10
+        assert migrate(con) == LATEST_VERSION
     return path
 
 
@@ -249,11 +249,11 @@ def test_migration_v9_to_v10_preserves_rows_and_backs_up(tmp_path):
     path = tmp_path / "upgrade.db"
     con = _v9_database(path)
     try:
-        assert migrate(con) == LATEST_VERSION == 10
+        assert migrate(con) == LATEST_VERSION == 11
         row = con.execute("SELECT * FROM memory_items").fetchone()
         assert row["content"] == "旧记忆" and row["scope"] == "user" and row["status"] == "active"
         assert row["updated_at"] == row["created_at"]
-        assert migrate(con) == 10
+        assert migrate(con) == LATEST_VERSION
     finally:
         con.close()
     backups = list(tmp_path.glob("upgrade.db.*.bak"))
