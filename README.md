@@ -182,11 +182,13 @@ tests/unit/                       自动化测试
 tests/eval/                       评测数据与指标口径
 docs/DEMO.md                      3–5 分钟讲稿
 docs/RESUME.md                    可追溯的中文简历材料
+docs/INTERVIEW_QA.md              10 问 10 答与诚实边界
 ```
 
 ## 文档
 
 - [现场演示](docs/DEMO.md) / [中文简历材料](docs/RESUME.md)
+- [面试问答准备](docs/INTERVIEW_QA.md)
 - [设计与接口](docs/DESIGN.md) / [决策记录](docs/DECISIONS.md)
 - [参考资料](docs/references.md) / [评测口径](tests/eval/README.md)
 
@@ -198,4 +200,4 @@ docs/RESUME.md                    可追溯的中文简历材料
 - 本地优先不表示内容不会发给外部模型；正式使用前应确认供应商的数据处理策略。
 - 公开 README 不等于整个仓库已经可以公开：内部交接记录、历史提交和运行材料仍须由负责人单独审查，本次未推送或对外发布。
 - M3/M4 尚未部署，图片 URL、部分检索/新闻命中路径及夜间定时任务仍待真机验证。
-- 30 天常开实验等待主机；本次只完成 M5-3 材料准备，下一步 M5-4 面试问答由 owner 决定，不自动开始。
+- 30 天常开实验等待主机；M5-3～M5-4 材料准备已完成（未对外发布），后续由 owner 决定，不自动开始。
