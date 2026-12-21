@@ -405,7 +405,7 @@ M1 召回验收：
 - **调度**：DailyBackupJob 校验 aware 时间、按上海日期在线程执行备份。on_startup 保持 M4-2 StartupCompensator 不变，随后独立经 `run_job('daily_backup', ..., today, now=current)` 补做当天，再注册 04:00 上海 Cron（无 window），不补历史备份。当天成功回执不重复执行，failed 可再次触发重试；启动补做异常仅日志类型，不阻止后续调度启动。备份不进入 StartupCompensator outcomes，不调用 LLM/outbox/发送器，不改 M4-1～M4-3 规则。
 - **恢复演练与手动恢复**：仅临时库中验证 users/messages/daily_events/memory_items/outbox 等快照，修改源库后将备份复制到新临时路径，核对 integrity_check、foreign_key_check、schema_version、migrate 无操作及关键表一致。正式恢复仅 owner 批准后执行：停 bot/全部写入连接并保留故障现场 → 校验所选 `data/backups/agent-日期.db` 和运行代码 schema 兼容（当前不得用 v13 覆盖 v8 正式库）→ 复制覆盖 `data/agent.db` 并删除旧 `-wal`/`-shm` → 离线核对后启动并检查 /status。此次未实际操作运行目录或正式库；已提交 `3b63178`（未推送），未部署。
 
-**M4-5 回归与文档收尾（2026-12-21）**：仅做全量回归与文档收尾，不改业务代码/测试/状态、不新增接口/schema/migration，开发 schema 保持 v13，运行实例及正式库不变，未提交、未推送、未部署。
+**M4-5 回归与文档收尾（2026-12-21）**：仅做全量回归与文档收尾，不改业务代码/测试/状态、不新增接口/schema/migration，开发 schema 保持 v13，运行实例及正式库不变，已提交 `de1dbbc`（未推送），未部署。
 
 ### 5.7 工具循环（v1）
 

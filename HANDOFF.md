@@ -2,7 +2,7 @@
 
 > **一句话**：一个运行在 QQ 上的主动式 AI 伴侣——长期记忆、主动日程、夜间反思与数字生活。
 >
-> **当前阶段**：**M1～M4 已在隔离开发分支完成（M4-5 回归与文档收尾完成），下一步 M5 由 owner 决定；M5-1 等待常开主机，不要自动开始。** 开发 schema v13，运行实例仍为 M2（HEAD `3332662`）、正式库仍 schema v8，migration 009–013 均未部署。全量测试 1226 passed、2 skipped；M4-1～M4-4 已提交（M4-4 `3b63178`，未推送），M4-5 未提交、未推送、未部署。
+> **当前阶段**：**M1～M4 已在隔离开发分支完成（M4-5 回归与文档收尾完成），下一步 M5 由 owner 决定；M5-1 等待常开主机，不要自动开始。** 开发 schema v13，运行实例仍为 M2（HEAD `3332662`）、正式库仍 schema v8，migration 009–013 均未部署。全量测试 1226 passed、2 skipped；M4-1～M4-4 已提交（M4-4 `3b63178`，未推送），M4-5 已提交 `de1dbbc`（未推送），未部署。
 >
 > **给 Codex**：先读下方「给 Codex 的交接协议」，再读 §2、§4。任务只在 `PLAN.md`，不要从本文件推断 TODO。
 
@@ -32,7 +32,7 @@
 
 ### 当前执行边界（2026-12-21）
 
-- 开发状态：M1～M4 已在 `codex/m2-7-events` / `D:\agent\temp\m2-7-events` 完成；M4-1～M4-4 及此前实现已提交（未推送），M4-5 本轮仅回归与文档收尾，未提交、未推送、未部署。当前 HEAD 为 `0c23dc5`（标记 M4-4 已提交）；全量基线 1226 passed、2 skipped。
+- 开发状态：M1～M4 已在 `codex/m2-7-events` / `D:\agent\temp\m2-7-events` 完成；M4-1～M4-4 及此前实现已提交（未推送），M4-5 本轮仅回归与文档收尾，已提交 `de1dbbc`（未推送），未部署。当前 HEAD 见 git log；全量基线 1226 passed、2 skipped。
 - 运行与开发隔离：按既有部署记录，运行实例 `D:\agent` 为 M2 代码（HEAD `3332662`），正式库 schema v8；开发分支 schema v13，migration 009–013 仅在开发/临时库验证、未部署。本轮不访问运行目录或正式库，不据离线结果宣称真机通过。
 - 下一步：M5 由 owner 决定，M5-1 常开部署等待 owner 提供主机（`[!]`）；M5-3 等可在 owner 指示后离线准备。不要自动开始 M5、部署、迁移或恢复，不 push。
 - 真机缺口：search_*、get_news 命中路径、图片 URL/Clash TUN、夜间定时任务仍待验；M3/M4 整体未部署或真机验证。
@@ -111,7 +111,7 @@ git status --short
 项目是一个只服务唯一 owner 的 QQ AI 伴侣，目标是持久记忆、主动日程、夜间反思和数字生活；先做到自己每天愿意用，再把真实数据与工程写成简历项目。
 
 - **现在能跑**：owner 私聊对话、非 owner 私聊静默、群聊静默、`/help`、`/clear`、owner-only `/status`、每日消息/命令计数；真机已观察到命令计数为 1，成功对话消息计数待验证；SQLite 持久化上下文与有限历史召回。
-- **运行与开发状态**：M2 已部署，2026-12-05/06 连续两天自动早报及 2026-12-19 备忘、提醒送达、链接总结、图片本地路径、get_news 空结果路径已真机验收；search_*、get_news 命中路径、图片 URL/Clash TUN 和夜间定时任务仍待验证。M1～M4 已在隔离开发分支完成（含 M4-5 收尾），开发 schema v13；运行实例 HEAD `3332662`、正式库 v8，M3/M4 与 migration 009–013 未部署。M4-1～M4-4 已提交（未推送）；M4-5 未提交、未推送、未部署。
+- **运行与开发状态**：M2 已部署，2026-12-05/06 连续两天自动早报及 2026-12-19 备忘、提醒送达、链接总结、图片本地路径、get_news 空结果路径已真机验收；search_*、get_news 命中路径、图片 URL/Clash TUN 和夜间定时任务仍待验证。M1～M4 已在隔离开发分支完成（含 M4-5 收尾），开发 schema v13；运行实例 HEAD `3332662`、正式库 v8，M3/M4 与 migration 009–013 未部署。M4-1～M4-4 已提交（未推送）；M4-5 已提交 `de1dbbc`（未推送），未部署。
 - **部署与真机验收（2026-12-19）**：owner 明确批准部署检查点后，`D:\agent` 的 `docs/reference-mapping` 从 `130aed9` 快进到 `beb3380`（旧版本保留为本地分支 `backup/pre-m2.7-deploy-130aed9`）；正式库迁移前手动备份 `data/agent.db.pre-v8-deploy-20261218-231844.bak`（sha256 校验通过），迁移代码自动备份 `data/agent.db.54cee33958e745d59e1446a6ad97c0d2.bak`；正式库 v3→v8 迁移完成（versions 1–8，integrity_check ok、foreign_key_check 无异常，仅新增空表 `message_media`/`reminders`，原有 users 1/messages 134/outbox 4/news_items 7 行数不变）。运行配置：旧 yyapi key 失效（403），新 key 仅写入 `.env`（不进仓库），模型由 `claude-sonnet-5` 换为 `gpt-6.3-astra`（实测工具调用、普通对话、JSON 输出与 follow-up 通过；备选 `gpt-6.2-sol`）。
 - **NapCat 运行方式（2026-12-19 起）**：QQ 于 2026-12-06 自动升级到 9.9.37-54395 后，旧注入方式（NapCatWinBootMain→QQ.exe）报“QQ 文件已损坏，请重新安装 QQ”，而 QQ 本身可正常登录；NapCat 上游已停止维护。改用 `D:\agent\napcat_manual` 根目录的无头运行时（`node.exe index.js`，`start_headless.bat`；`start_napcat.bat` 已改为在 Windows Terminal 启动它），配置仍在 `napcat_manual\napcat\config`（账号 2175108084 的 3001 WS 配置正常）。同账号有其他 PC QQ 在线时 quick login/QR 会报“当前账号(2175108084)已登录,无法重复登录”，必须先退出所有 PC QQ 客户端（含托盘进程）。
 - **真机验收（2026-12-19，owner 私聊）**：`/status` 正常；备忘创建成功（`tool_calls` success，memo id=1/2/3）；提醒首次因模型传无时区时间被 `invalid_args` 安全拒绝，改正后创建成功（reminder id=1，due 00:34 +08:00，outbox sent attempts=1，sent_at 00:34:05 上海时间，提醒准时送达）；`summarize_url` 成功（example.com HTTPS 超时/network_error，HTTP example.com 与 iana.org 成功，后续 HTTPS 官网也成功，返回中文摘要）；`get_news` 3 次均按预期返回“没有找到符合条件的新闻……”（正式库新闻仅 12-06），模型随后用 `summarize_url` 抓 9 个官网/新闻页面（7 成功、2 http_error）生成带“未交叉验证”说明的新闻整理，耗时约 1 分钟并产生 7 条工具事件；图片理解成功（media id=1、message_media 1 条、image 事件 `media:1:message:149`、caption/OCR 写入，回复结合图片内容）。未真机验证项：`search_memory`/`search_knowledge`、`get_news` 有近期新闻时的命中路径、图片 URL 路径与 Clash/TUN 场景、睡前回顾/日记/梦/每日阅读在新模型下的真实定时触发。
@@ -199,10 +199,10 @@ python -m pytest -q
 | `/news`、`/simulate morning [--dry-run]` | ✅ owner-only + 命令收据幂等 | ✅ 含重投递/拒绝/dry-run 异常不发 QQ | ✅ 入口接入 | ✅ 2026-12-05/06 自动早报连续两天送达；手动 `/news` 另见历史记录 | ✅ M2-6 实现提交 |
 | `/diary`、`/simulate night` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `/dream [YYYY-MM-DD]`（只读查看） | ✅ `core/dream_commands.py` | ✅ 命令权限/幂等/日期边界 | ✅ 运行实例已接入 | ❌ 无真实 QQ 验收 | ✅ 随 M2-11 隔离提交 |
-| 可靠性（job_runs / outbox / 补偿 / 故障注入 / 监控 / 每日备份） | ✅ M4-1～M4-5 开发完成，含回归与文档收尾 | ✅ 当前 1226 passed、2 skipped；幂等/重试/跨天/恢复演练，不改 M4-1～M4-4 契约 | ❌ M4 未部署 | ❌ 无 M4 真机验证 | ⚠️ M4-1 `252bcce`、M4-2 `54f35f5`、M4-3 `f28ba88`、M4-4 `3b63178` 已提交（未推送）；M4-5 未提交 |
+| 可靠性（job_runs / outbox / 补偿 / 故障注入 / 监控 / 每日备份） | ✅ M4-1～M4-5 开发完成，含回归与文档收尾 | ✅ 当前 1226 passed、2 skipped；幂等/重试/跨天/恢复演练，不改 M4-1～M4-4 契约 | ❌ M4 未部署 | ❌ 无 M4 真机验证 | ⚠️ M4-1 `252bcce`、M4-2 `54f35f5`、M4-3 `f28ba88`、M4-4 `3b63178` 已提交（未推送）；M4-5 已提交 `de1dbbc`（未推送） |
 | 成本 / 监控 / 每日备份（M4-4） | ✅ llm_usage、UsageRecorder/Service、/status、usage_report、DailyBackupJob | ✅ 用量故障隔离、只读计数、7 天保留/重建/失败清理/恢复演练；M4-5 全量回归通过 | ❌ 未部署，开发 schema v13；正式库仍 v8 | ❌ 无真机验证 | ⚠️ 不内置金额单价；已提交 `3b63178`（未推送） |
-| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1226 passed、2 skipped（2026-12-21；M4-5 回归复跑） | — | — | ⚠️ 测试已随 M4-4 `3b63178` 提交（未推送）；M4-5 无测试改动、文档未提交 |
-| M4-5 回归 / 文档收尾 | ✅ 五份指定文档已同步 | ✅ 全量 1226 passed、2 skipped；compileall / git diff --check 通过 | — 不改变运行实例 | — 未部署或真机验证 | ⚠️ 未提交、未推送、未部署；无代码/接口/状态/schema/migration 改动 |
+| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1226 passed、2 skipped（2026-12-21；M4-5 回归复跑） | — | — | ⚠️ 测试已随 M4-4 `3b63178` 提交（未推送）；M4-5 无测试改动、文档已提交 `de1dbbc`（未推送） |
+| M4-5 回归 / 文档收尾 | ✅ 五份指定文档已同步 | ✅ 全量 1226 passed、2 skipped；compileall / git diff --check 通过 | — 不改变运行实例 | — 未部署或真机验证 | ⚠️ 已提交 `de1dbbc`（未推送），未部署；无代码/接口/状态/schema/migration 改动 |
 | 常开部署 + 30 天实验 | ❌ | — | ❌ | ❌ | ❌ |
 | 公开 README / demo / 简历材料 | ⚠️ README 已有，但非公开/简历版 | ❌ | — | ❌ | ✅ README 已提交 |
 
@@ -218,7 +218,7 @@ python -m pytest -q
 
 - M4-4（2026-12-20）：migration 013 新增 llm_usage（chat/tool_chat/json/vision 的 UTC ts、上海 date、内部 task/model、token 和单次请求耗时），不存 prompt/响应正文、不内置单价；四类 provider 每个成功 API 响应单独计量，修复重试也计，记录失败不影响主调用。UsageService、/status 与 usage_report 均只读。DailyBackupJob 启动时独立补做上海当天，再注册 04:00 Cron，经 job_runs 幂等；不进入 StartupCompensator，不新增发送。VACUUM INTO 临时文件，完整性/外键/schema 校验通过后原子替换，合法同日备份不重写；仅清理自身命名、日期合法且超出 7 天的文件，失败保留旧备份并清理临时文件。临时库恢复演练验证关键表、schema、完整性和 migrate 无操作。新增 68 项测试，全量 1226 passed、2 skipped；开发 schema v13，009–013 未部署；已提交 `3b63178`（未推送），未部署。
 
-- M4-5（2026-12-21）：全量回归复跑 1226 passed、2 skipped；compileall 与 git diff --check 通过。只更新 PLAN、HANDOFF、README、DESIGN、DECISIONS 五份文档，清理过时的当前阶段/基线/迁移规则/下一步与暂缓条目，保留历史任务数字及部署/回滚证据；新增 D57。无业务代码、测试、接口、状态、schema 或 migration 改动；开发仍 v13，正式库仍 v8，009–013 未部署。M4-1～M4-4 已提交（未推送）；M4-5 未提交、未推送、未部署。下一步 M5 由 owner 决定，不自动开始。
+- M4-5（2026-12-21）：全量回归复跑 1226 passed、2 skipped；compileall 与 git diff --check 通过。只更新 PLAN、HANDOFF、README、DESIGN、DECISIONS 五份文档，清理过时的当前阶段/基线/迁移规则/下一步与暂缓条目，保留历史任务数字及部署/回滚证据；新增 D57。无业务代码、测试、接口、状态、schema 或 migration 改动；开发仍 v13，正式库仍 v8，009–013 未部署。M4-1～M4-4 已提交（未推送）；M4-5 已提交 `de1dbbc`（未推送），未部署。下一步 M5 由 owner 决定，不自动开始。
 
 - M3-5（2026-12-20）：新增 migration 011 `memory_sources`（一条记忆可关联多个 daily_event，并保存逐字引文，不回填旧数据）、`MemorySource` 与 `MemoryManager.add(..., sources=...)` 的归属/引文/规范来源校验；created/superseded 同事务写来源，unchanged 追加新事件且不覆盖首次引文，update/概要/淡出保留来源，delete 显式清理。夜间整理把候选 quote 落库，ledger 与返回仍只含计数。新增只读 `provenance.py`，按 owner+scope 解析 memory_source 或 legacy link，沿 daily_event 与 knowledge 二级来源追到 message/media/news/knowledge/tool_call/memo/reminder，并提供不含正文/引文的 audit。新增 29 项离线测试，全量 1115 passed、2 skipped；开发 schema v11，未接聊天/工具/调度器/bot，未调用真实网络/LLM，未部署；已提交 `5fa6893`（未推送）。
 - M3-3（2026-12-19）：新增 `tests/eval/memory_v2_dataset.json`、`scripts/eval_memory_v2.py`、`tests/unit/test_memory_v2_eval.py`。数据集含 92 条全虚构文档、50 题（关键词 10、语义 15、短查询/知识/核心/时效/重要性各 5），digest `853dbed13a16e441df08da507e04a4bea7d5bc719e870f7a42b68f50fe26033e`；固定 `2026-01-01T00:00:00Z`，每次创建临时 schema v9 库并为两个虚构用户回填本地向量。真实命令 `python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"` 连续两次结果一致：fts accuracy@1/recall@1/3/5/MRR=`0.48/0.48/0.68/0.70/0.5850`，vector=`0.78/0.78/0.92/0.94/0.8483`，hybrid=`0.58/0.58/0.82/0.90/0.7167`；hybrid-minus-fts=`+0.10/+0.10/+0.14/+0.20/+0.1317`。三模式跨用户泄漏和清空边界违规均为 0；报告位于 `data/eval/results/20261219T135001Z_memory_v2_seed_1a7ee761.json` 与 `20261219T135254Z_memory_v2_seed_96ab5a3c.json`（gitignored）。新增 26 项测试，全量 1015 passed、2 skipped；未改权重、未接工具/聊天、未部署；已提交 `5646d0d`（未推送）。
@@ -376,7 +376,7 @@ docs/                    DESIGN / DECISIONS / references / spikes
 
 ## 6. 下一步
 
-M1～M4 已在隔离开发分支完成，M4-5 回归与文档收尾完成；开发 schema v13，全量 1226 passed、2 skipped。M4-1～M4-4 已提交（M4-4 `3b63178`，未推送）；M4-5 未提交、未推送、未部署。
+M1～M4 已在隔离开发分支完成，M4-5 回归与文档收尾完成；开发 schema v13，全量 1226 passed、2 skipped。M4-1～M4-4 已提交（M4-4 `3b63178`，未推送）；M4-5 已提交 `de1dbbc`（未推送），未部署。
 
 下一步 M5 由 owner 决定：M5-1 常开部署仍为 `[!]`，等待 owner 提供常开主机；M5-3 等可在 owner 指示后离线准备。不要自动开始 M5、部署或迁移。运行实例仍为 M2（HEAD `3332662`），正式库仍 schema v8；M3/M4 与 migration 009–013 均未部署。
 
