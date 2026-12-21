@@ -21,6 +21,7 @@ MIGRATIONS = {
     10: Path(__file__).parent / "migrations" / "010_memory_consolidation.sql",
     11: Path(__file__).parent / "migrations" / "011_memory_provenance.sql",
     12: Path(__file__).parent / "migrations" / "012_outbox_sending_since.sql",
+    13: Path(__file__).parent / "migrations" / "013_llm_usage.sql",
 }
 LATEST_VERSION = max(MIGRATIONS)
 

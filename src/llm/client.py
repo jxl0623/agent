@@ -1,9 +1,12 @@
 """
 大模型 API 调用模块
 """
+import asyncio
+import time
 from typing import List, Dict
 from openai import AsyncOpenAI
 from src.config import config
+from src.core.usage import response_tokens
 from src.utils.logger import logger
 
 
@@ -27,6 +30,7 @@ class LLMClient:
         self.model = config.openai.model
         self.temperature = config.openai.temperature
         self.max_tokens = config.openai.max_tokens
+        self.usage = None
         logger.info(f"✓ LLM 客户端初始化完成，使用模型: {self.model}")
     
     async def chat(self, messages: List[Dict[str, str]]) -> str:
@@ -42,12 +46,25 @@ class LLMClient:
         try:
             logger.debug(f"发送请求到 LLM，消息数: {len(messages)}")
             
+            started = time.perf_counter()
             response = await self.client.chat.completions.create(
                 model=self.model,
                 messages=messages,
                 temperature=self.temperature,
                 max_tokens=self.max_tokens
             )
+            latency_ms = (time.perf_counter() - started) * 1000
+            usage = getattr(self, 'usage', None)
+            if usage is not None:
+                try:
+                    prompt_tokens, completion_tokens, total_tokens = response_tokens(response)
+                    await asyncio.to_thread(
+                        usage.record, 'chat', model=self.model,
+                        prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+                        total_tokens=total_tokens, latency_ms=latency_ms,
+                    )
+                except Exception:
+                    pass
             
             reply = response.choices[0].message.content
             logger.debug("LLM 回复已收到")

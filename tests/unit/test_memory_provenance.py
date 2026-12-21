@@ -17,7 +17,7 @@ NOW = datetime(2026, 12, 20, 12, 0, tzinfo=timezone.utc)
 def database(tmp_path):
     path = tmp_path / "provenance.db"
     with closing(connect(path)) as con:
-        assert migrate(con) == LATEST_VERSION == 12
+        assert migrate(con) == LATEST_VERSION == 13
     return path
 
 
@@ -117,8 +117,8 @@ def make_v10(path):
 def test_migration_v1_to_v12_is_repeatable_and_creates_table(tmp_path):
     path = tmp_path / "new.db"
     with closing(connect(path)) as con:
-        assert migrate(con) == LATEST_VERSION == 12
-        assert migrate(con) == LATEST_VERSION == 12
+        assert migrate(con) == LATEST_VERSION == 13
+        assert migrate(con) == LATEST_VERSION == 13
         assert con.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='memory_sources'"
         ).fetchone() is not None
@@ -138,7 +138,7 @@ def test_migration_v10_to_v11_preserves_old_memory_without_backfill(tmp_path):
             (uid, NOW.isoformat(), NOW.isoformat()),
         )
         con.commit()
-        assert migrate(con) == LATEST_VERSION == 12
+        assert migrate(con) == LATEST_VERSION == 13
         assert con.execute("SELECT content FROM memory_items").fetchone()[0] == "旧数据"
         assert con.execute("SELECT count(*) FROM memory_sources").fetchone()[0] == 0
     finally:

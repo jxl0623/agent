@@ -11,7 +11,7 @@ TABLES = {
     "diaries", "dreams", "agent_state", "agent_projects", "interests", "outbox",
     "job_runs", "daily_metrics", "reminders", "messages_fts", "memory_items_fts",
     "knowledge_notes_fts", "media_fts", "embeddings", "embedding_vectors",
-    "memory_sources",
+    "memory_sources", "llm_usage",
 }
 
 
@@ -225,7 +225,7 @@ def test_v11_to_v12_preserves_outbox_rows_and_backs_up_original_schema(tmp_path)
         )
         con.commit()
         before = dict(con.execute('SELECT * FROM outbox').fetchone())
-        assert migrate(con) == LATEST_VERSION == 12
+        assert migrate(con) == LATEST_VERSION == 13
         after = dict(con.execute('SELECT * FROM outbox').fetchone())
         assert after.pop('sending_since') is None
         assert after == before
@@ -302,7 +302,7 @@ def test_v10_to_v11_preserves_memory_rows_without_provenance_backfill(tmp_path):
             "VALUES (1,'fact','旧记忆','t','user','active','t')"
         )
         con.commit()
-        assert migrate(con) == LATEST_VERSION == 12
+        assert migrate(con) == LATEST_VERSION == 13
         assert con.execute("SELECT content FROM memory_items").fetchone()[0] == "旧记忆"
         assert con.execute("SELECT count(*) FROM memory_sources").fetchone()[0] == 0
     finally:
@@ -313,4 +313,33 @@ def test_v10_to_v11_preserves_memory_rows_without_provenance_backfill(tmp_path):
         assert backup.execute("SELECT max(version) FROM schema_version").fetchone()[0] == 10
         assert backup.execute(
             "SELECT name FROM sqlite_master WHERE name='memory_sources'"
+        ).fetchone() is None
+
+
+def test_v12_to_v13_preserves_rows_and_creates_usage_table(tmp_path):
+    path = tmp_path / 'v12-to-v13.db'
+    con = connect(path)
+    try:
+        for version in range(1, 13):
+            if version == 9:
+                load_sqlite_vec(con)
+            con.executescript(MIGRATIONS[version].read_text(encoding='utf-8'))
+            con.execute('INSERT INTO schema_version VALUES (?,?)', (version, 't'))
+        con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
+        con.commit()
+        assert migrate(con) == LATEST_VERSION == 13
+        assert con.execute('SELECT qq FROM users').fetchone()[0] == 'owner'
+        assert con.execute('SELECT count(*) FROM llm_usage').fetchone()[0] == 0
+        assert con.execute(
+            "SELECT name FROM sqlite_master WHERE type='index' AND name='llm_usage_date_kind'"
+        ).fetchone() is not None
+        assert migrate(con) == LATEST_VERSION
+    finally:
+        con.close()
+    backups = list(tmp_path.glob('v12-to-v13.db.*.bak'))
+    assert len(backups) == 1
+    with sqlite3.connect(backups[0]) as backup:
+        assert backup.execute('SELECT max(version) FROM schema_version').fetchone()[0] == 12
+        assert backup.execute(
+            "SELECT name FROM sqlite_master WHERE name='llm_usage'"
         ).fetchone() is None

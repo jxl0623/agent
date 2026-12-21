@@ -19,10 +19,11 @@ from src.config import config
 from src.llm.client import LLMError, llm_client
 from src.core.conversation import ConversationService, MAX_INPUT_CHARS
 from src.core.memory import DuplicateMessage
-from src.core.metrics import SHANGHAI
+from src.core.metrics import SHANGHAI, utc_text
 from src.core.status import StatusService
 from src.core.scheduler import SchedulerService
 from src.core.startup import StartupCompensator
+from src.core.usage import UsageRecorder
 from src.core.outbox import OutboxService
 from src.core.tooling import build_tool_loop
 from src.core.tool_loop import ToolLoopError
@@ -33,6 +34,7 @@ from src.jobs.bedtime import BEDTIME_WINDOW, BedtimeReviewJob
 from src.jobs.daily_writing import DailyWritingJob
 from src.jobs.reading import ReadingJob
 from src.jobs.dreams import DreamJob
+from src.jobs.backup import DailyBackupJob
 from src.core.dream_commands import DreamCommands, is_dream_command
 from src.providers.llm import JsonLLMProvider, OpenAIToolProvider, ToolProviderError
 from src.providers.vision import VisionProvider
@@ -54,6 +56,7 @@ bedtime_job = None
 daily_writing_job = None
 reading_job = None
 dream_job = None
+backup_job = None
 dream_commands = None
 outbox_service = None
 news_commands = None
@@ -72,6 +75,17 @@ async def on_startup():
     if dream_job is not None:
         internal_jobs.append(('daily_dream', dream_job))
     await StartupCompensator(scheduler_service, internal_jobs).run()
+    if backup_job is not None:
+        current = scheduler_service.clock()
+        utc_text(current)
+        today = current.astimezone(SHANGHAI).date()
+        try:
+            await scheduler_service.run_job('daily_backup', backup_job, today, now=current)
+        except Exception as exc:
+            logger.warning("[每日备份补做失败] error_type={}", type(exc).__name__)
+        scheduler_service.add_job(
+            'daily_backup', CronTrigger(hour=4, minute=0, timezone=SHANGHAI), backup_job,
+        )
     if morning_job is not None:
         async def scheduled_morning(*, now, dry_run):
             await morning_job(now=now, dry_run=dry_run)
@@ -221,8 +235,9 @@ def scheduled_status() -> str:
     writing = scheduler_service.scheduler.get_job('daily_writing')
     reading = scheduler_service.scheduler.get_job('daily_reading')
     dream = scheduler_service.scheduler.get_job('daily_dream')
+    backup = scheduler_service.scheduler.get_job('daily_backup')
     worker = scheduler_service.scheduler.get_job('outbox_flush')
-    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading or dream else '未启用'}",
+    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading or dream or backup else '未启用'}",
              f"outbox：{'已启用' if worker else '未启用'}"]
     if morning is not None and morning.next_run_time is not None:
         lines.append('下次早报：' + morning.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
@@ -239,6 +254,9 @@ def scheduled_status() -> str:
     if dream is not None and dream.next_run_time is not None:
         lines.append('下次梦境：' + dream.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
                      + '（Asia/Shanghai）')
+    if backup is not None and backup.next_run_time is not None:
+        lines.append('下次备份：' + backup.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
+                     + '（Asia/Shanghai）')
     return '\n'.join(lines)
 
 
@@ -248,12 +266,14 @@ if __name__ == "__main__":
         migrate(con)
     finally:
         con.close()
-    vision_provider = VisionProvider(llm_client.client, config.openai.model)
+    usage_recorder = UsageRecorder(DEFAULT_DB)
+    llm_client.usage = usage_recorder
+    vision_provider = VisionProvider(llm_client.client, config.openai.model, usage=usage_recorder)
     status_service = StatusService(DEFAULT_DB, runtime_status=scheduled_status)
     scheduler_service = SchedulerService(DEFAULT_DB)
     outbox_service = OutboxService(DEFAULT_DB, send_proactive, policy=config.outbox)
-    json_llm = JsonLLMProvider(llm_client.client.with_options(timeout=30), config.openai.model)
-    tool_provider = OpenAIToolProvider(llm_client.client, config.openai.model)
+    json_llm = JsonLLMProvider(llm_client.client.with_options(timeout=30), config.openai.model, usage=usage_recorder)
+    tool_provider = OpenAIToolProvider(llm_client.client, config.openai.model, usage=usage_recorder)
     tool_loop = build_tool_loop(
         DEFAULT_DB, outbox=outbox_service, json_llm=json_llm, provider=tool_provider,
     )
@@ -266,6 +286,7 @@ if __name__ == "__main__":
     reading_job = ReadingJob(DEFAULT_DB, config.owner_qq, json_llm, enabled=config.reading_enabled)
     daily_writing_job = DailyWritingJob(DEFAULT_DB, config.owner_qq, json_llm)
     dream_job = DreamJob(DEFAULT_DB, config.owner_qq, json_llm)
+    backup_job = DailyBackupJob(DEFAULT_DB)
     dream_commands = DreamCommands(DEFAULT_DB, config.owner_qq)
     news_commands = NewsCommands(scheduler_service, morning_job)
     print("=" * 60)

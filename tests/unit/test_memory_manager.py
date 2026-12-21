@@ -249,7 +249,7 @@ def test_migration_v9_to_v10_preserves_rows_and_backs_up(tmp_path):
     path = tmp_path / "upgrade.db"
     con = _v9_database(path)
     try:
-        assert migrate(con) == LATEST_VERSION == 12
+        assert migrate(con) == LATEST_VERSION == 13
         row = con.execute("SELECT * FROM memory_items").fetchone()
         assert row["content"] == "旧记忆" and row["scope"] == "user" and row["status"] == "active"
         assert row["updated_at"] == row["created_at"]

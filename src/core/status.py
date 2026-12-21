@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 
-# M1 reports the current Shanghai calendar day (UTC+08:00); no tzdata dependency.
+# Shanghai calendar day, without requiring a local tzdata installation.
 SHANGHAI = timezone(timedelta(hours=8), "Asia/Shanghai")
 
 
@@ -27,6 +27,15 @@ class StatusSnapshot:
     today_user_messages: int
     today_bot_messages: int
     today_commands: int
+    today_llm_calls: int = 0
+    today_prompt_tokens: int = 0
+    today_completion_tokens: int = 0
+    outbox_pending: int = 0
+    outbox_sending: int = 0
+    outbox_failed: int = 0
+    failed_jobs_24h: int = 0
+    running_jobs: int = 0
+    latest_backup_date: date | None = None
 
 
 class StatusService:
@@ -40,8 +49,7 @@ class StatusService:
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("clock must include a timezone")
         start = now.astimezone(SHANGHAI).replace(hour=0, minute=0, second=0, microsecond=0)
-        # Stored timestamps are UTC ISO strings, including microseconds. Text comparisons
-        # preserve the midnight boundary without SQLite's millisecond date rounding.
+        # UTC text comparisons preserve the microsecond boundary without SQLite rounding.
         lower, upper = _utc_text(start), _utc_text(start + timedelta(days=1))
         con = sqlite3.connect(self.db_path.resolve().as_uri() + "?mode=ro", uri=True)
         try:
@@ -56,10 +64,33 @@ class StatusService:
                 "SELECT d.commands FROM daily_metrics d JOIN users u ON u.id=d.user_id "
                 "WHERE u.qq=? AND d.date=?", (str(user_id), start.date().isoformat()),
             ).fetchone()
+            usage = con.execute(
+                "SELECT COUNT(*),COALESCE(SUM(COALESCE(prompt_tokens,0)),0),"
+                "COALESCE(SUM(COALESCE(completion_tokens,0)),0) FROM llm_usage WHERE date=?",
+                (start.date().isoformat(),),
+            ).fetchone()
+            outbox = dict(con.execute(
+                "SELECT status,COUNT(*) FROM outbox WHERE status IN ('pending','sending','failed') "
+                "GROUP BY status"
+            ).fetchall())
+            jobs = con.execute(
+                "SELECT COALESCE(SUM(status='failed' AND started_at>=?),0),"
+                "COALESCE(SUM(status='running'),0) FROM job_runs",
+                (_utc_text(now.astimezone(timezone.utc) - timedelta(hours=24)),),
+            ).fetchone()
+            backup = con.execute(
+                "SELECT MAX(run_date) FROM job_runs WHERE job='daily_backup' AND status='success'"
+            ).fetchone()
         finally:
             con.close()
         last = datetime.fromisoformat(row[1]) if row[1] else None
-        return StatusSnapshot(row[0], last, start.date(), row[2], row[3], commands[0] if commands else 0)
+        latest_backup = date.fromisoformat(backup[0]) if backup and backup[0] else None
+        return StatusSnapshot(
+            row[0], last, start.date(), row[2], row[3], commands[0] if commands else 0,
+            usage[0], usage[1], usage[2], outbox.get('pending', 0),
+            outbox.get('sending', 0), outbox.get('failed', 0), jobs[0], jobs[1],
+            latest_backup,
+        )
 
     def render(self, user_id: str) -> str:
         status = self.snapshot(user_id)
@@ -73,5 +104,11 @@ class StatusService:
             f"今日（{status.local_date}，Asia/Shanghai）：用户 {status.today_user_messages} 条，"
             f"助手 {status.today_bot_messages} 条\n"
             f"今日命令计数：{status.today_commands}\n"
+            f"今日 LLM：调用 {status.today_llm_calls} 次，提示 {status.today_prompt_tokens} / "
+            f"补全 {status.today_completion_tokens} tokens\n"
+            f"outbox 队列：待发 {status.outbox_pending} / 发送中 {status.outbox_sending} / "
+            f"失败 {status.outbox_failed}\n"
+            f"任务（近 24 小时）：失败 {status.failed_jobs_24h} / 运行中 {status.running_jobs}\n"
+            f"最近备份：{status.latest_backup_date.isoformat() if status.latest_backup_date else '暂无'}\n"
             f"{runtime}"
         )

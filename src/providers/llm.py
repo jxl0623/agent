@@ -1,13 +1,17 @@
 """LLM provider contracts for tool-calling conversations."""
 
+import asyncio
 import json
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, TypeVar
 
 from openai import AsyncOpenAI
 from pydantic import BaseModel
+
+from src.core.usage import UsageRecorder, response_tokens
 
 
 class LLMProvider(Protocol):
@@ -45,9 +49,10 @@ class ToolCallingProvider(Protocol):
 
 
 class OpenAIToolProvider:
-    def __init__(self, client: AsyncOpenAI, model: str):
+    def __init__(self, client: AsyncOpenAI, model: str, *, usage: UsageRecorder | None = None):
         self.client = client.with_options(max_retries=0, timeout=30)
         self.model = model
+        self.usage = usage
 
     async def complete(
         self,
@@ -59,7 +64,19 @@ class OpenAIToolProvider:
             request["tools"] = tools
             request["tool_choice"] = "auto"
         try:
+            started = time.perf_counter()
             response = await self.client.chat.completions.create(**request)
+            latency_ms = (time.perf_counter() - started) * 1000
+            if self.usage is not None:
+                try:
+                    prompt, completion, total = response_tokens(response)
+                    await asyncio.to_thread(
+                        self.usage.record, 'tool_chat', model=self.model,
+                        prompt_tokens=prompt, completion_tokens=completion,
+                        total_tokens=total, latency_ms=latency_ms,
+                    )
+                except Exception:
+                    pass
             choice = response.choices[0]
             message = choice.message
             raw_calls = getattr(message, "tool_calls", None) or ()
@@ -99,9 +116,10 @@ def _parse_json(text: str | None):
 
 
 class JsonLLMProvider:
-    def __init__(self, client: AsyncOpenAI, model: str):
+    def __init__(self, client: AsyncOpenAI, model: str, *, usage: UsageRecorder | None = None):
         self.client = client.with_options(max_retries=0)
         self.model = model
+        self.usage = usage
 
     async def json_call(
         self, task: str, prompt: str, schema_model: type[Model], max_tokens: int,
@@ -117,10 +135,22 @@ class JsonLLMProvider:
             {'role': 'user', 'content': prompt + '\nJSON schema：' + schema},
         ]
         for attempt in range(2):
+            started = time.perf_counter()
             response = await self.client.chat.completions.create(
                 model=self.model, messages=messages, temperature=0.2,
                 max_tokens=max_tokens, response_format={'type': 'json_object'},
             )
+            latency_ms = (time.perf_counter() - started) * 1000
+            if self.usage is not None:
+                try:
+                    prompt_tokens, completion_tokens, total_tokens = response_tokens(response)
+                    await asyncio.to_thread(
+                        self.usage.record, 'json', model=self.model, task=task,
+                        prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+                        total_tokens=total_tokens, latency_ms=latency_ms,
+                    )
+                except Exception:
+                    pass
             raw = response.choices[0].message.content
             try:
                 result = schema_model.model_validate(_parse_json(raw))

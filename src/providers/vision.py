@@ -1,5 +1,6 @@
 """Structured image descriptions from an OpenAI-compatible vision model."""
 
+import asyncio
 import base64
 import json
 import logging
@@ -10,6 +11,8 @@ from typing import Any
 
 from openai import APIError, AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from src.core.usage import UsageRecorder, response_tokens
 
 
 SUPPORTED_MIME_TYPES = frozenset({
@@ -108,11 +111,13 @@ class VisionProvider:
         timeout: float = 30,
         temperature: float = 0.2,
         max_tokens: int = 800,
+        usage: UsageRecorder | None = None,
     ):
         self.client = client.with_options(timeout=timeout, max_retries=0)
         self.model = model
         self.temperature = temperature
         self.max_tokens = max_tokens
+        self.usage = usage
 
     async def describe(self, image: bytes, mime: str, prompt: str) -> VisionOutput:
         if not isinstance(image, bytes) or not image:
@@ -144,6 +149,7 @@ class VisionProvider:
         responses: list[Any] = []
 
         for attempt in range(2):
+            request_started = time.monotonic()
             try:
                 response = await self.client.chat.completions.create(
                     model=self.model,
@@ -159,6 +165,17 @@ class VisionProvider:
                 _LOGGER.warning("vision request failed: %s", type(exc).__name__)
                 raise VisionError("vision API request failed") from None
 
+            request_latency_ms = (time.monotonic() - request_started) * 1000
+            if self.usage is not None:
+                try:
+                    prompt_tokens, completion_tokens, total_tokens = response_tokens(response)
+                    await asyncio.to_thread(
+                        self.usage.record, 'vision', model=self.model,
+                        prompt_tokens=prompt_tokens, completion_tokens=completion_tokens,
+                        total_tokens=total_tokens, latency_ms=request_latency_ms,
+                    )
+                except Exception:
+                    pass
             responses.append(response)
             raw = _response_content(response)
             try:
