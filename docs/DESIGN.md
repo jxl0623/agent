@@ -355,7 +355,7 @@ M1 召回验收：
 
 ### 5.6 调度与补偿
 
-- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 开发版增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。运行实例仍固定于 `130aed9`，M2-10 开发版增加可关闭的 21:00 阅读任务及下次阅读状态；共享原有 outbox 轮询，不增加发送器。M2-11 增加 23:45 内部梦任务及下次梦境状态，不增加发送器；M2-12 所有 job 统一支持 `now`/`dry_run`，窗口 job 将 SchedulerService 时钟透传给业务 job；人工外发仍只用 `/news`，无新增模拟发送命令。未部署 M2-7～M2-12。
+- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 在隔离开发版增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 开发版增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。M2-10 增加可关闭的 21:00 阅读任务及下次阅读状态；共享原有 outbox 轮询，不增加发送器。M2-11 增加 23:45 内部梦任务及下次梦境状态，不增加发送器；M2-12 所有 job 统一支持 `now`/`dry_run`，窗口 job 将 SchedulerService 时钟透传给业务 job；人工外发仍只用 `/news`，无新增模拟发送命令。M2-7～M2-12 代码已于 2026-12-19 随部署检查点进入运行实例（当前运行 HEAD `3332662`）；M3/M4 尚未部署。
 - APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
 - `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
 - 单进程内由 `_owner_lock` 保证 owner 任务串行；跨任务串行依赖单进程单实例运行约定。SQLite 在线程中运行，`BEGIN IMMEDIATE` 只按 `(job,run_date)` 原子认领：同一键 running/success/skipped 不重跑，failed 可由再次触发重新认领；其他任务的 running 行不再阻挡当前任务。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。启动阶段由 M4-2 将硬退出遗留的 running 统一回收为 failed/`StaleRunning`，使同键可按原 failed 规则重跑。
@@ -404,6 +404,8 @@ M1 召回验收：
 - **保留范围**：仅在 created/skipped 成功后清理严格匹配 `^agent-\d{4}-\d{2}-\d{2}\.db$`、日期合法的普通文件，忽略目录、符号链接、其他名称和迁移 .bak。keep_days=7 时删除日期早于 day−6 天的文件（12-20 保留 12-14..12-20），不按文件 mtime 判断，未来日期不删。返回固定 date/status/file/removed，文件字段仅含文件名。
 - **调度**：DailyBackupJob 校验 aware 时间、按上海日期在线程执行备份。on_startup 保持 M4-2 StartupCompensator 不变，随后独立经 `run_job('daily_backup', ..., today, now=current)` 补做当天，再注册 04:00 上海 Cron（无 window），不补历史备份。当天成功回执不重复执行，failed 可再次触发重试；启动补做异常仅日志类型，不阻止后续调度启动。备份不进入 StartupCompensator outcomes，不调用 LLM/outbox/发送器，不改 M4-1～M4-3 规则。
 - **恢复演练与手动恢复**：仅临时库中验证 users/messages/daily_events/memory_items/outbox 等快照，修改源库后将备份复制到新临时路径，核对 integrity_check、foreign_key_check、schema_version、migrate 无操作及关键表一致。正式恢复仅 owner 批准后执行：停 bot/全部写入连接并保留故障现场 → 校验所选 `data/backups/agent-日期.db` 和运行代码 schema 兼容（当前不得用 v13 覆盖 v8 正式库）→ 复制覆盖 `data/agent.db` 并删除旧 `-wal`/`-shm` → 离线核对后启动并检查 /status。此次未实际操作运行目录或正式库；已提交 `3b63178`（未推送），未部署。
+
+**M4-5 回归与文档收尾（2026-12-21）**：仅做全量回归与文档收尾，不改业务代码/测试/状态、不新增接口/schema/migration，开发 schema 保持 v13，运行实例及正式库不变，未提交、未推送、未部署。
 
 ### 5.7 工具循环（v1）
 
