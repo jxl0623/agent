@@ -2,7 +2,7 @@
 
 > **一句话**：一个运行在 QQ 上的主动式 AI 伴侣——长期记忆、主动日程、夜间反思与数字生活。
 >
-> **当前阶段**：**M4 隔离开发中；M4-1～M4-4 已完成，下一步 M4-5，但不要自动开始。** M4-4 已实现 LLM 用量记录、只读 /status / usage_report、04:00 每日备份与启动补做、7 天保留和离线恢复演练。开发 schema v13，运行实例与正式库仍为 M2 / schema v8，migration 009–013 均未部署。全量测试 1226 passed、2 skipped；M4-4 未提交、未推送、未部署。
+> **当前阶段**：**M4 隔离开发中；M4-1～M4-4 已完成，下一步 M4-5，但不要自动开始。** M4-4 已实现 LLM 用量记录、只读 /status / usage_report、04:00 每日备份与启动补做、7 天保留和离线恢复演练。开发 schema v13，运行实例与正式库仍为 M2 / schema v8，migration 009–013 均未部署。全量测试 1226 passed、2 skipped；M4-4 已提交 `3b63178`（未推送），未部署。
 >
 > **给 Codex**：先读下方「给 Codex 的交接协议」，再读 §2、§4。任务只在 `PLAN.md`，不要从本文件推断 TODO。
 
@@ -200,9 +200,9 @@ python -m pytest -q
 | `/news`、`/simulate morning [--dry-run]` | ✅ owner-only + 命令收据幂等 | ✅ 含重投递/拒绝/dry-run 异常不发 QQ | ✅ 入口接入 | ✅ 2026-12-05/06 自动早报连续两天送达；手动 `/news` 另见历史记录 | ✅ M2-6 实现提交 |
 | `/diary`、`/simulate night` | ❌ | ❌ | ❌ | ❌ | ❌ |
 | `/dream [YYYY-MM-DD]`（只读查看） | ✅ `core/dream_commands.py` | ✅ 命令权限/幂等/日期边界 | ✅ 运行实例已接入 | ❌ 无真实 QQ 验收 | ✅ 随 M2-11 隔离提交 |
-| 可靠性（job_runs / outbox / 补偿 / 故障注入 / 监控 / 每日备份） | ✅ M4-1～4 已完成：认领/发送回收、启动内部补偿、故障注入、监控与备份 | ✅ 离线幂等/重试/跨天/恢复演练；不改 M4-1～3 契约 | ❌ 未部署 | ❌ 无真机验证 | ⚠️ M4-4 未提交、未推送；回归收尾留 M4-5 |
-| 成本 / 监控 / 每日备份（M4-4） | ✅ llm_usage、UsageRecorder/Service、/status、usage_report、DailyBackupJob | ✅ 用量故障隔离、只读计数、7 天保留/重建/失败清理/恢复演练 | ❌ 未部署，开发 schema v13 | ❌ 无真机验证 | ⚠️ 不内置金额单价；未提交、未推送 |
-| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1226 passed、2 skipped（2026-12-20；M4-4 后） | — | — | ⚠️ M4-4 未提交、未推送 |
+| 可靠性（job_runs / outbox / 补偿 / 故障注入 / 监控 / 每日备份） | ✅ M4-1～4 已完成：认领/发送回收、启动内部补偿、故障注入、监控与备份 | ✅ 离线幂等/重试/跨天/恢复演练；不改 M4-1～3 契约 | ❌ 未部署 | ❌ 无真机验证 | ⚠️ M4-4 已提交 `3b63178`（未推送）；回归收尾留 M4-5 |
+| 成本 / 监控 / 每日备份（M4-4） | ✅ llm_usage、UsageRecorder/Service、/status、usage_report、DailyBackupJob | ✅ 用量故障隔离、只读计数、7 天保留/重建/失败清理/恢复演练 | ❌ 未部署，开发 schema v13 | ❌ 无真机验证 | ⚠️ 不内置金额单价；已提交 `3b63178`（未推送） |
+| 测试基础设施（pytest + `tests/unit`） | ✅ | ✅ 1226 passed、2 skipped（2026-12-20；M4-4 后） | — | — | ⚠️ M4-4 已提交 `3b63178`（未推送） |
 | 常开部署 + 30 天实验 | ❌ | — | ❌ | ❌ | ❌ |
 | 公开 README / demo / 简历材料 | ⚠️ README 已有，但非公开/简历版 | ❌ | — | ❌ | ✅ README 已提交 |
 
@@ -216,7 +216,7 @@ python -m pytest -q
 
 - M4-3（2026-12-20）：新增 `tests/unit/test_fault_injection.py` 的 11 项离线确定性故障注入测试。断网覆盖 outbox 连接失败后重试成功、三次失败终态，以及真实 DailyWritingJob/DreamJob 模型连接失败后次日补偿；超时覆盖发送中取消、299.999999/300 秒边界、提醒 missed/队列解阻和内部任务 TimeoutError 重试；重复覆盖同任务并发、QQ 文本/命令重投、连续启动补偿、并发重复入队/flush；跨天覆盖 UTC 表示的上海 00:05 启动、任务执行跨午夜、过期社交消息不补发和关闭夜间提醒顺延 08:00。逐项验证发送、产物、job_runs、outbox、指标和事件不重复，异常标记文本不入库。未发现业务实现缺陷，未改业务代码；全量 1158 passed、2 skipped；无 migration，schema v12；已提交 `f28ba88`（未推送），未部署。
 
-- M4-4（2026-12-20）：migration 013 新增 llm_usage（chat/tool_chat/json/vision 的 UTC ts、上海 date、内部 task/model、token 和单次请求耗时），不存 prompt/响应正文、不内置单价；四类 provider 每个成功 API 响应单独计量，修复重试也计，记录失败不影响主调用。UsageService、/status 与 usage_report 均只读。DailyBackupJob 启动时独立补做上海当天，再注册 04:00 Cron，经 job_runs 幂等；不进入 StartupCompensator，不新增发送。VACUUM INTO 临时文件，完整性/外键/schema 校验通过后原子替换，合法同日备份不重写；仅清理自身命名、日期合法且超出 7 天的文件，失败保留旧备份并清理临时文件。临时库恢复演练验证关键表、schema、完整性和 migrate 无操作。新增 68 项测试，全量 1226 passed、2 skipped；开发 schema v13，009–013 未部署；未提交、未推送、未部署。
+- M4-4（2026-12-20）：migration 013 新增 llm_usage（chat/tool_chat/json/vision 的 UTC ts、上海 date、内部 task/model、token 和单次请求耗时），不存 prompt/响应正文、不内置单价；四类 provider 每个成功 API 响应单独计量，修复重试也计，记录失败不影响主调用。UsageService、/status 与 usage_report 均只读。DailyBackupJob 启动时独立补做上海当天，再注册 04:00 Cron，经 job_runs 幂等；不进入 StartupCompensator，不新增发送。VACUUM INTO 临时文件，完整性/外键/schema 校验通过后原子替换，合法同日备份不重写；仅清理自身命名、日期合法且超出 7 天的文件，失败保留旧备份并清理临时文件。临时库恢复演练验证关键表、schema、完整性和 migrate 无操作。新增 68 项测试，全量 1226 passed、2 skipped；开发 schema v13，009–013 未部署；已提交 `3b63178`（未推送），未部署。
 
 - M3-5（2026-12-20）：新增 migration 011 `memory_sources`（一条记忆可关联多个 daily_event，并保存逐字引文，不回填旧数据）、`MemorySource` 与 `MemoryManager.add(..., sources=...)` 的归属/引文/规范来源校验；created/superseded 同事务写来源，unchanged 追加新事件且不覆盖首次引文，update/概要/淡出保留来源，delete 显式清理。夜间整理把候选 quote 落库，ledger 与返回仍只含计数。新增只读 `provenance.py`，按 owner+scope 解析 memory_source 或 legacy link，沿 daily_event 与 knowledge 二级来源追到 message/media/news/knowledge/tool_call/memo/reminder，并提供不含正文/引文的 audit。新增 29 项离线测试，全量 1115 passed、2 skipped；开发 schema v11，未接聊天/工具/调度器/bot，未调用真实网络/LLM，未部署；已提交 `5fa6893`（未推送）。
 - M3-3（2026-12-19）：新增 `tests/eval/memory_v2_dataset.json`、`scripts/eval_memory_v2.py`、`tests/unit/test_memory_v2_eval.py`。数据集含 92 条全虚构文档、50 题（关键词 10、语义 15、短查询/知识/核心/时效/重要性各 5），digest `853dbed13a16e441df08da507e04a4bea7d5bc719e870f7a42b68f50fe26033e`；固定 `2026-01-01T00:00:00Z`，每次创建临时 schema v9 库并为两个虚构用户回填本地向量。真实命令 `python -m scripts.eval_memory_v2 --seed --model-path "D:\agent\data\models\bge-small-zh-v1.5"` 连续两次结果一致：fts accuracy@1/recall@1/3/5/MRR=`0.48/0.48/0.68/0.70/0.5850`，vector=`0.78/0.78/0.92/0.94/0.8483`，hybrid=`0.58/0.58/0.82/0.90/0.7167`；hybrid-minus-fts=`+0.10/+0.10/+0.14/+0.20/+0.1317`。三模式跨用户泄漏和清空边界违规均为 0；报告位于 `data/eval/results/20261219T135001Z_memory_v2_seed_1a7ee761.json` 与 `20261219T135254Z_memory_v2_seed_96ab5a3c.json`（gitignored）。新增 26 项测试，全量 1015 passed、2 skipped；未改权重、未接工具/聊天、未部署；已提交 `5646d0d`（未推送）。
@@ -261,7 +261,7 @@ python -m pytest -q
 - M4-1 已删除调度器全局 `job_runs.status='running'` 检查；M4-2 已在启动阶段把所有遗留 running 回收为 failed/`StaleRunning`，使同一 `(job,run_date)` 可按 failed 规则重跑。跨任务串行仍依赖单进程单实例约定，同进程由 `_owner_lock` 保证。
 - M4-1 已实现 sending_since 终态回收，M4-2 仍只补上海昨天 daily_writing/daily_dream；M4-3 故障注入与 M4-4 用量监控/每日备份已在开发分支完成，均未部署。每日备份另走当天 job_runs，不进入 StartupCompensator outcomes，不补主动消息。
 - 图片-only 消息的空事件内容问题已由 M2.5-5 的 `[图片]` / `[图片 x N]` user 消息占位解决；M2.5-6 已在 link 事务中写入图片 daily_event，并可由回顾/日记候选加载。
-- M4-4 已实现每日 04:00 上海备份与启动补做当天、7 天保留及离线恢复演练，但仅在开发分支，未提交、未推送、未部署。运行实例仍只有迁移前备份，正式库仍为 v8；任何恢复/迁移均须 owner 批准。
+- M4-4 已实现每日 04:00 上海备份与启动补做当天、7 天保留及离线恢复演练，但仅在开发分支，已提交 `3b63178`（未推送），未部署。运行实例仍只有迁移前备份，正式库仍为 v8；任何恢复/迁移均须 owner 批准。
 - `config.yaml` 的 `webui_token` 与 NapCat 实际 `webui.json` 不一致；WS token 一致，`skip_setup: true` 下不影响消息连接，但 WebUI 登录会失败。
 - 旧版交接/计划和早期 `docs/README.md` 已删除；需要追溯时用 git 历史，不要从旧文件读取现状。
 - 正式库尚无完整 10 问样本，且 `/clear` 会隔离旧测试消息；受控样本库与正式库结果必须分开报告。当前评测只覆盖关键词证据召回，未覆盖自然语言 query 提取或 LLM 最终回答准确率（见 `tests/eval/README.md`）。
@@ -372,7 +372,7 @@ docs/                    DESIGN / DECISIONS / references / spikes
 
 ## 6. 下一步
 
-M1、M2 已完成并部署验收，M3-1～M3-5、M4-1～M4-4 已在隔离开发分支完成。M4-4 用量、监控、每日备份与恢复演练已离线验收，开发 schema v13。下一步 M4-5 回归测试 + 文档更新，但不要自动开始。正式库仍 schema v8，migration 009–013 未部署；M4-4 未提交、未推送、未部署。
+M1、M2 已完成并部署验收，M3-1～M3-5、M4-1～M4-4 已在隔离开发分支完成。M4-4 用量、监控、每日备份与恢复演练已离线验收，开发 schema v13。下一步 M4-5 回归测试 + 文档更新，但不要自动开始。正式库仍 schema v8，migration 009–013 未部署；M4-4 已提交 `3b63178`（未推送），未部署。
 
 ### 手动恢复（仅 owner 批准后操作；本次未执行）
 

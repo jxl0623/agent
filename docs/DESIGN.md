@@ -403,7 +403,7 @@ M1 召回验收：
 - **备份与校验**：默认目录为数据库同级 `backups/`，正式命名 `agent-YYYY-MM-DD.db`。day 为 calendar date（拒绝 datetime），keep_days 为正整数（拒绝 bool），源文件须存在；dry-run 不创建目录、不写/删任何文件。已有目标通过只读 integrity_check=ok、foreign_key_check 无行且 schema_version 可读时 skipped 不重写；损坏或非法则重建。源库用只读连接 VACUUM INTO 到该目录不匹配正式命名的临时文件，关闭连接后只读校验完整性/外键/schema 与源一致，再 os.replace 原子替换；此前任何失败清理临时文件、保留旧备份并抛错。
 - **保留范围**：仅在 created/skipped 成功后清理严格匹配 `^agent-\d{4}-\d{2}-\d{2}\.db$`、日期合法的普通文件，忽略目录、符号链接、其他名称和迁移 .bak。keep_days=7 时删除日期早于 day−6 天的文件（12-20 保留 12-14..12-20），不按文件 mtime 判断，未来日期不删。返回固定 date/status/file/removed，文件字段仅含文件名。
 - **调度**：DailyBackupJob 校验 aware 时间、按上海日期在线程执行备份。on_startup 保持 M4-2 StartupCompensator 不变，随后独立经 `run_job('daily_backup', ..., today, now=current)` 补做当天，再注册 04:00 上海 Cron（无 window），不补历史备份。当天成功回执不重复执行，failed 可再次触发重试；启动补做异常仅日志类型，不阻止后续调度启动。备份不进入 StartupCompensator outcomes，不调用 LLM/outbox/发送器，不改 M4-1～M4-3 规则。
-- **恢复演练与手动恢复**：仅临时库中验证 users/messages/daily_events/memory_items/outbox 等快照，修改源库后将备份复制到新临时路径，核对 integrity_check、foreign_key_check、schema_version、migrate 无操作及关键表一致。正式恢复仅 owner 批准后执行：停 bot/全部写入连接并保留故障现场 → 校验所选 `data/backups/agent-日期.db` 和运行代码 schema 兼容（当前不得用 v13 覆盖 v8 正式库）→ 复制覆盖 `data/agent.db` 并删除旧 `-wal`/`-shm` → 离线核对后启动并检查 /status。此次未实际操作运行目录或正式库；未提交、未推送、未部署。
+- **恢复演练与手动恢复**：仅临时库中验证 users/messages/daily_events/memory_items/outbox 等快照，修改源库后将备份复制到新临时路径，核对 integrity_check、foreign_key_check、schema_version、migrate 无操作及关键表一致。正式恢复仅 owner 批准后执行：停 bot/全部写入连接并保留故障现场 → 校验所选 `data/backups/agent-日期.db` 和运行代码 schema 兼容（当前不得用 v13 覆盖 v8 正式库）→ 复制覆盖 `data/agent.db` 并删除旧 `-wal`/`-shm` → 离线核对后启动并检查 /status。此次未实际操作运行目录或正式库；已提交 `3b63178`（未推送），未部署。
 
 ### 5.7 工具循环（v1）
 
