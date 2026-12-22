@@ -5,10 +5,10 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v2.0 |
-| 更新 | 2026-12-21 |
-| 当前里程碑 | **M5-3～M5-4 材料已完成；M1～M4 开发已完成；M5-1 `[!]` 等待主机，30 天实验未开始** |
-| 当前第一优先 | **M5-3 公开 README / 离线 demo / 简历与 M5-4 面试问答已完成；M5-3 已提交 `67590af`（未推送），M5-4 已提交 `8993463`（未推送），均未部署，材料未对外发布。下一步由 owner 决定，不自动开始；M5-1 继续 `[!]` 等待常开主机，30 天实验未开始。开发 schema v13，运行实例仍为 M2 / schema v8，migration 009–013 未部署** |
+| 版本 | v2.1 |
+| 更新 | 2026-12-22 |
+| 当前里程碑 | **M1～M4 开发已完成并部署到本地运行实例（2026-12-21，schema v13）；M5-3～M5-4 材料已完成；M5-1 `[!]` 等待主机，30 天实验未开始** |
+| 当前第一优先 | **部署记录已同步到文档（运行实例代码 `b6a065e`、正式库 schema v13、M3 检索/整理未接线；见 HANDOFF §0/D60）；M5-3 `67590af`、M5-4 `8993463` 材料未对外发布。下一步由 owner 决定，不自动开始；M5-1 继续 `[!]` 等待常开主机，30 天实验未开始** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -25,7 +25,7 @@
 
 ## 0. 当前里程碑目标
 
-**M1～M4 开发已完成；M5-3～M5-4 材料已完成。** M5-3 公开 README、离线 showcase/讲稿和 6 条中文简历 bullet 已准备，已提交 `67590af`（未推送）；本轮 M5-4 新增 docs/INTERVIEW_QA.md（10 问 10 答），仅文档改动。全量基线仍为 **1226 passed、2 skipped**；无代码/测试/接口/状态/schema/migration 改动，开发仍 v13、运行实例仍 M2/v8，009–013 未部署；M5-4 已提交 `8993463`（未推送），未部署、未对外发布。下一步由 owner 决定，不自动开始；M5-1 继续 `[!]` 等待常开主机，30 天实验未开始。
+**M1～M4 开发已完成；2026-12-21 owner 批准后将 M3/M4 代码（运行实例代码 `b6a065e`）与 migrations 009–013 部署到本地运行实例，正式库 schema v13；M3 检索/记忆整理未接线。** M5-3～M5-4 材料仍为已完成、未对外发布（`67590af`、`8993463`，均未推送）。全量基线 **1226 passed、2 skipped**；2026-12-22 仅同步部署文档，无代码/测试/接口/状态/schema/migration 改动。部署验收、备份与回滚记录见 HANDOFF §0 与 D60；M5-1 继续 `[!]` 等待常开主机，30 天实验未开始；下一步由 owner 决定，不自动开始。
 
 **历史记录（M1/M2 验收与 2026-12-19 部署检查点；以下不是当前阶段描述）**：
 
@@ -61,7 +61,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 ### M2 — 早报 + 睡前回顾/日记
 
 > 主动消息/安静时段/上限/outbox 的硬规则见 HANDOFF §4；本表只写任务和验收。
-> 本表 `[x]` 表示任务完成并通过测试；M2.5/M2.6 及 M2-7～M2-12 已于 2026-12-19 部署到运行实例（见 HANDOFF 部署与真机验收记录）；M2-6 已完成连续两天真实 QQ 验证。M3-1 仅在隔离开发分支完成，尚未部署。
+> 本表 `[x]` 表示任务完成并通过测试；M2.5/M2.6 及 M2-7～M2-12 已于 2026-12-19 部署到运行实例（见 HANDOFF 部署与真机验收记录）；M2-6 已完成连续两天真实 QQ 验证。M3/M4 后续已于 2026-12-21 部署到运行实例（见 HANDOFF §0），M3 检索/整理仍未接线。
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -110,7 +110,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 ### M2.6 — 工具调用 v1（四个安全模块）
 
-**2026-12-19 已部署到运行实例 `D:\agent`（代码到 `beb3380`；正式库 schema v8）并完成真机验收；回滚点 `backup/pre-m2.7-deploy-130aed9`（`130aed9`）+ `data/agent.db.pre-v8-deploy-20261218-231844.bak`。当前 M3/M4 已在隔离开发分支完成，开发 schema v13；M3/M4 及 migration 009–013 未部署，运行实例 HEAD 为 `3332662`（M2）。**
+**2026-12-19 已部署到运行实例 `D:\agent`（代码到 `beb3380`；正式库 schema v8）并完成真机验收；回滚点 `backup/pre-m2.7-deploy-130aed9`（`130aed9`）+ `data/agent.db.pre-v8-deploy-20261218-231844.bak`。2026-12-21 第二次部署将运行实例快进到 `b6a065e`、正式库升级 v13（回滚分支 `backup/pre-m3m4-deploy-3332662`，备份与验收见 HANDOFF §0）；M3 检索/整理未接线。**
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -125,6 +125,8 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 ### M3 — 记忆 v2
 
+> 本表为历史验收记录；M3-1～M3-5 代码与 migrations 009–011 已于 2026-12-21 部署进入运行实例，但检索/记忆整理尚未接入聊天/工具/夜间调度。
+
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
 | M3-1 | 本地 embeddings + `sqlite-vec`（BGE-small-zh） | M1-3、M1-4 | 写入/检索可用；模型与依赖固定 | `[x]` 2026-12-19：本地 `BAAI/bge-small-zh-v1.5`（revision `7999e1d`，`model.safetensors` SHA-256 `354763b9…5a026`）以 CPU、CLS pooling、L2 归一化、`local_files_only=True` 运行；固定 `sqlite-vec 0.1.9`、`transformers 5.27.1`、`tokenizers 0.23.3`、`safetensors 0.8.0`、`huggingface-hub 2.8.0`；新增 migration 009、向量存储/服务、回填与离线冒烟脚本。真实模型冒烟：512 维、有限、范数约 1、相近句 0.6551 > 无关句 0.3847、临时库相似检索命中；新增 71 项测试，全量 930 passed、2 skipped。仅开发/临时库 schema v9；正式库仍 v8，未接聊天/工具、未部署；已提交为 `00f32e5`。 |
@@ -133,7 +135,9 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | M3-4 | 夜间 consolidation / 冲突处理 / 保留策略 | M3-2 | add/update/delete/冲突/作用域；7d/60d 保留；测试通过 | `[x]` 2026-12-19：新增 migration 010，为 memory_items 增加 scope/topic/status、替代链、概要/淡出/更新时间与作用域/active-topic 索引；新增 MemoryManager 的 add/update/delete/get/list、同话题替代与 embedding 失效；HybridRetriever 仅返回指定 scope 的 active 记忆，memory backfill 仅处理 active。新增严格接地的 LLM 抽取/经历概要契约与 23:50 夜间 job：单日 ledger 幂等，experience 7 天概要、60 天淡出，其它 kind 长期保留，所有写入原子提交，dry-run 零写入。新增 71 项离线测试，全量 1086 passed、2 skipped；仅开发分支 schema v10，未注册调度器/bot，未调用真实 LLM，未部署；已提交为 `2ce1da1`。 |
 | M3-5 | 记忆 provenance | M3-4 | 每条记忆可追溯到 message/event/news | `[x]` 2026-12-20：新增 migration 011 `memory_sources`，以多来源事件 + 逐字引文保存记忆来源；`MemoryManager.add(..., sources=...)` 在写库前校验事件归属、逐字引文和规范来源，created/superseded 同事务写来源，unchanged 追加缺失来源且保留首次引文，update 保留来源、delete 显式清理。夜间整理写入抽取引文；新增只读 `MemoryProvenanceResolver.resolve/audit`，可沿 daily_event 追到 message/media/news/knowledge/tool_call/memo/reminder，并区分 resolved/partial/broken/unlinked/not_found。新增 29 项离线测试，全量 1115 passed、2 skipped；仅开发分支 schema v11，未接聊天/工具/调度器/bot，未部署；已提交为 `5fa6893`（未推送）。 |
 
-### M4 — 可靠性（开发完成：M4-1～M4-5；未部署）
+### M4 — 可靠性（开发完成：M4-1～M4-5；2026-12-21 已部署）
+
+> 本表测试数字为历史验收记录；M4-1～M4-5 已于 2026-12-21 随 `b6a065e` 部署到运行实例（见 HANDOFF §0）。
 
 | ID | 任务描述 | 依赖条件 | 验收标准 | 状态 |
 |---|---|---|---|---|
@@ -149,8 +153,8 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 |---|---|---|---|---|
 | M5-1 | 常开部署（等待主机）：自启/保活/监控 | M4 | 重启自动登录并上线；30 天计时开始 | `[!]` 等待 owner 提供常开主机 |
 | M5-2 | 30 天留存实验 | M5-1 | ≥20/30 天使用；每周复盘；第 7 天检查点有结论 | `[ ]` |
-| M5-3 | README / demo / 简历 bullets | M2–M4 | 3–5 分钟 demo；README 脱敏；数字真实 | `[x]` 2026-12-21：README 公开版脱敏重写，新增 scripts/demo_showcase.py + docs/DEMO.md（离线 showcase 与既有 demo_tools 均退出码 0），docs/RESUME.md 含 6 条中文 bullet；数字仅引用已验证事实，区分未部署能力。仅文档与演示脚本改动，无业务代码/测试/接口/状态/schema/migration 改动；测试仍 1226 passed、2 skipped；已提交为 `67590af`（未推送），未部署、未对外发布。 |
-| M5-4 | 面试问答准备 | M5-3 | 10 个问题有具体答案 | `[x]` 2026-12-21：新增 docs/INTERVIEW_QA.md，10 问 10 答，逐题附可追问点/诚实边界；数字与 README/DEMO/RESUME 一致，区分已部署 M2 与未部署 M3/M4。仅文档改动，无代码/测试/接口/状态/schema/migration 改动，测试仍 1226 passed、2 skipped；已提交为 `8993463`（未推送），未部署。 |
+| M5-3 | README / demo / 简历 bullets | M2–M4 | 3–5 分钟 demo；README 脱敏；数字真实 | `[x]` 2026-12-21：README 公开版脱敏重写，新增 scripts/demo_showcase.py + docs/DEMO.md（离线 showcase 与既有 demo_tools 均退出码 0），docs/RESUME.md 含 6 条中文 bullet；数字仅引用已验证事实，区分未部署能力。仅文档与演示脚本改动，无业务代码/测试/接口/状态/schema/migration 改动；测试仍 1226 passed、2 skipped；已提交为 `67590af`（未推送）；材料未对外发布，文档任务不涉及部署。 |
+| M5-4 | 面试问答准备 | M5-3 | 10 个问题有具体答案 | `[x]` 2026-12-21：新增 docs/INTERVIEW_QA.md，10 问 10 答，逐题附可追问点/诚实边界；数字与 README/DEMO/RESUME 一致。仅文档改动，无代码/测试/接口/状态/schema/migration 改动，测试仍 1226 passed、2 skipped；已提交为 `8993463`（未推送）；材料未对外发布，文档任务不涉及部署。 |
 
 ---
 
@@ -158,15 +162,16 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 | 阻塞/风险 | 影响 | 当前应对 | 需要谁 |
 |---|---|---|---|
-| M2 已部署，部分真机验收未覆盖；M3/M4 未部署 | 运行实例为 M2（HEAD `3332662`），正式库 v8；备忘、提醒送达、链接总结、图片本地路径、get_news 空结果已验；search_*、get_news 命中路径、图片 URL、夜间定时任务仍缺真机验收，M3/M4 整体未部署或真机验证 | 后续自然观察或由 owner 批准补测/部署；M3/M4 开发已完成，不自动开始 M5 或应用 migration 009–013 | owner |
+| 部分真机验收未覆盖；M3 未接线 | M2/M4 已部署（运行实例代码 `b6a065e`、正式库 v13）；2026-12-19 已验备忘、提醒送达、链接总结、图片本地路径、get_news 空结果；部署后已核对启动补偿回执、1 次 tool_chat 计量、/status 与首份每日备份；search_*、get_news 命中路径、图片 URL、部署后夜间定时任务、M4 300 秒回收/7 天保留仍缺真机验收；M3 检索/记忆整理未接线 | 后续自然观察或由 owner 批准补测；不自动开始 M5 或新迁移；M3 接线需先出方案确认 | owner/AI |
 | 正式库尚无完整 10 问样本 | 不能把正式库分数等同完整样本库验收 | 受控样本库已验收；正式库只读评测、尊重清空边界，两种结果分开记录 | owner/AI |
-| 真机环境未常驻 | 无法复验召回/启动 | 启动 NapCat + bot；记录时间与结果 | owner |
+| 真机环境未常驻 | 无法复验召回/启动；2026-12-22 只读检查显示 bot 自 2026-12-21 23:13 NapCat 断线后停止，夜间任务未运行 | 启动 NapCat + bot；记录时间与结果；常开部署属 M5-1 | owner |
 | LLM 上游失败的历史风险（2026-11-25：503） | 当次对话失败，成功消息计数真机验证仍待补足；不代表当前上游持续故障 | 保留 LLMError 兜底，由 owner 按需复验；未经指示不更换模型或凭据 | owner/上游 |
-| 每日 DB 备份仅开发分支已实现 | 正式运行实例仍缺自动每日备份，存在数据丢失风险 | M4-4 已实现 04:00 + 启动补做、最近 7 天保留和离线恢复演练；未部署前继续经 owner 批准手动备份 | AI / owner |
+| 每日备份已上线，但正式恢复与 7 天保留未真机验证 | 2026-12-21 首份 `data/backups/agent-2026-12-21.db` 已生成并通过校验；04:00 Cron 与保留周期尚未经历完整运行 | 继续观察每日备份；正式恢复仅 owner 批准后按 HANDOFF §6 停机执行；部署前手动备份保留 | AI / owner |
 | 30 天常开主机未提供 | M5 阻塞 | 保持本地开发；M5-1 标 `[!]` | owner |
 | `webui_token` 与 NapCat 不一致 | WebUI 登录失败（不影响 WS） | 修正 `config.yaml` 或 NapCat `webui.json` | owner |
-| 2026-12-19 已部署 | 运行分支 `docs/reference-mapping` 快进到 `beb3380`；旧版本保留本地分支 `backup/pre-m2.7-deploy-130aed9`（`130aed9`）；正式库已迁移 v8 | 回滚：停 bot 后用 `data/agent.db.pre-v8-deploy-20261218-231844.bak` 覆盖正式库并删除 `-wal`/`-shm`，再 `git reset --hard backup/pre-m2.7-deploy-130aed9`；后续迁移/合并仍需 owner 批准 | owner |
-| M3/M4 仅在隔离开发分支验证 | 真实模型、实际调度/发送、正式库 009–013 迁移与恢复均未验收；离线通过不代表部署通过 | 当前全量 1226 passed、2 skipped；后续合并/部署前由 owner 批准逐项抽检与真机验收，正式库仍 v8 | owner/AI |
+| 2026-12-19 已部署 | 运行分支 `docs/reference-mapping` 快进到 `beb3380`；旧版本保留本地分支 `backup/pre-m2.7-deploy-130aed9`（`130aed9`）；正式库已迁移 v8 | 历史记录；回滚到该点见 HANDOFF §0 | owner |
+| 2026-12-21 已部署 | 运行分支 `docs/reference-mapping` 快进到 `b6a065e`；旧版本保留本地分支 `backup/pre-m3m4-deploy-3332662`（`3332662`）；正式库 v8→v13，部署前手动备份 `data/agent.db.pre-v13-deploy-20261221-224538.bak`，迁移自动备份 `agent.db.a997eaecd1044f49b41759ca3c42f216.bak` | 回滚到部署前：停 bot 后用部署前备份覆盖正式库并删除 `-wal`/`-shm`，再 `git reset --hard backup/pre-m3m4-deploy-3332662`；会丢失部署后新增消息/回执/用量等数据；后续迁移/合并/恢复仍需 owner 批准 | owner |
+| M3 未接线；M4 部署后验收有限 | M3 检索/记忆整理未接入聊天/工具/调度，`memory_items` 为空；M4 夜间定时触发、300 秒回收、7 天保留与正式恢复无真机记录；离线通过不代表线上保障 | 全量 1226 passed、2 skipped；后续接线/真机验证由 owner 决定；不把部署后一次核对写成长期运行结论 | owner/AI |
 | QQ 风控/封号 | 机器人离线 | 低频主动、安静时段、不公开账号、小号测试 | owner |
 
 ---
@@ -175,7 +180,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 以下现在**绝对不做**；解冻条件写在括号里。
 
-- 合并或部署（2026-12-19 已完成一次 owner 明确批准的部署检查点；后续合并/迁移/部署仍须逐次 owner 明确批准并先备份，见 HANDOFF 部署记录）。
+- 合并或部署（2026-12-19、2026-12-21 已完成两次 owner 明确批准的部署；后续合并/迁移/部署仍须逐次 owner 明确批准并先备份，见 HANDOFF 部署记录）。
 - 常开部署 / VPS / 30 天实验（等 owner 提供常开主机；M5-1）。
 - 独立 App、多用户、群聊 AI、语音、表情包、文件、出站图片、图像生成。
 - 工具 v2：shell、任意文件写、浏览器、代码执行（必须先有沙箱 + 审批）。
