@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 
 from src.core.events import EventStore
-from src.core.metrics import SHANGHAI, day_window, utc_text
+from src.core.metrics import SHANGHAI, MetricsStore, day_window, utc_text
 from src.storage.db import connect
 
 
@@ -231,6 +231,13 @@ class OutboxService:
             )
             if updated.rowcount != 1:
                 raise RuntimeError('outbox claim changed before delivery acknowledgement')
+            con.execute(
+                "INSERT INTO messages(user_id,role,content,channel,ts,meta,channel_message_id) "
+                "VALUES (?,'assistant',?,'outbox',?,?,?)",
+                (row['user_id'], json.loads(row['payload'])['text'], utc_text(now),
+                 json.dumps({'outbox_id': row['id'], 'kind': row['kind']}), str(row['id'])),
+            )
+            MetricsStore(con).refresh_messages(row['qq'], now)
             self._sync_reminder(con, row, 'sent', now)
             if row['kind'] == 'morning_news':
                 for news_id in json.loads(row['payload']).get('news_ids', []):

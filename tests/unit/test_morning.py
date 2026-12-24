@@ -228,7 +228,11 @@ def test_news_command_runs_real_pipeline_and_deduplicates_inbound(tmp_path, monk
             assert len(requests) == 1
             assert len(received) == (0 if command.endswith('--dry-run') else 1)
             incoming.api.send_private_plain_text.assert_not_awaited()
-            assert rows(box.db_path, 'messages') == []
+            messages = rows(box.db_path, 'messages')
+            assert len(messages) == len(received)
+            assert all(item['role'] == 'assistant' and item['channel'] == 'outbox' for item in messages)
+            if messages:
+                assert messages[0]['content'] == json.loads(rows(box.db_path, 'outbox')[0]['payload'])['text']
             assert rows(box.db_path, 'daily_metrics')[0]['commands'] == 1
             if command.endswith('--dry-run'):
                 assert rows(box.db_path, 'outbox') == []

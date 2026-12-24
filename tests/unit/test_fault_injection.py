@@ -418,7 +418,12 @@ def test_cross_midnight_startup_recovers_only_yesterday_and_never_replays_social
         ]
         assert [row['status'] for row in table_rows(path, 'reminders')] == ['sent']
         assert sent == [('owner', '提醒内容')]
-        assert table_rows(path, 'daily_metrics') == []
+        metrics = table_rows(path, 'daily_metrics')
+        assert len(metrics) == 1
+        assert metrics[0]['user_messages'] == 0
+        assert metrics[0]['bot_messages'] == 1
+        assert metrics[0]['proactive_sent'] == 0
+        assert [row['content'] for row in table_rows(path, 'messages')] == ['提醒内容']
 
         calls_after_first = list(llm.calls)
         second = await StartupCompensator(SchedulerService(path), jobs).run(now=NEXT_START_UTC)
@@ -529,7 +534,12 @@ def test_cross_midnight_outbox_skips_social_and_defers_disabled_night_reminder(t
         assert [row['status'] for row in table_rows(path, 'outbox')] == ['skipped', 'sent']
         assert [row['status'] for row in table_rows(path, 'reminders')] == ['sent']
         assert delivered == [('owner', '提醒内容')]
-        assert table_rows(path, 'daily_metrics') == []
+        metrics = table_rows(path, 'daily_metrics')
+        assert len(metrics) == 1
+        assert metrics[0]['user_messages'] == 0
+        assert metrics[0]['bot_messages'] == 1
+        assert metrics[0]['proactive_sent'] == 0
+        assert [row['content'] for row in table_rows(path, 'messages')] == ['提醒内容']
         assert await box.flush(now=at_eight) == 0
         assert len(delivered) == 1
 

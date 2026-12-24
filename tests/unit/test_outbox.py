@@ -111,7 +111,9 @@ def test_reminder_keys_distinguish_ids_and_reschedules_without_social_interval(t
             assert await box.flush(now=at(9, 5)) == 3
         assert len(received) == 3
         assert all(row['status'] == 'sent' for row in rows(box.db_path))
-        assert rows(box.db_path, 'daily_metrics') == []
+        metrics = rows(box.db_path, 'daily_metrics')
+        assert metrics[0]['proactive_sent'] == 0
+        assert metrics[0]['bot_messages'] == 3
 
     asyncio.run(run())
 
@@ -818,5 +820,34 @@ def test_dry_run_does_not_recover_stale_sending(tmp_path):
         before = rows(box.db_path)
         assert await box.flush(now=at(9), dry_run=True) == 0
         assert rows(box.db_path) == before
+
+    asyncio.run(run())
+
+
+def test_only_successful_delivery_enters_searchable_history_once(tmp_path):
+    from src.core.conversation import ConversationService
+    from src.core.retrieval import SearchService
+
+    async def run():
+        async with delivery((500, 200)) as (send, received):
+            box = service(tmp_path, send)
+            text = '2026-11-25 的睡前回顾：今天吃了烤鱼。'
+            box.enqueue('owner', 'bedtime_review', {'text': text}, at(22), DAY)
+            assert rows(box.db_path, 'messages') == []
+            with pytest.raises(aiohttp.ClientResponseError):
+                await box.flush(now=at(22))
+            assert rows(box.db_path, 'messages') == []
+            assert await box.flush(now=at(22, 1)) == 1
+            assert await box.flush(now=at(22, 2)) == 0
+            assert len(received) == 2
+            saved = rows(box.db_path, 'messages')
+            assert len(saved) == 1
+            assert saved[0]['role'] == 'assistant'
+            assert saved[0]['content'] == text
+            assert saved[0]['channel'] == 'outbox'
+            history = ConversationService(box.db_path, None, 4)._history('owner', '你记得吗')
+            assert any(item['content'] == text for item in history)
+            assert SearchService(box.db_path).search_memory('owner', '睡前回顾', 5)[0].content == text
+            assert SearchService(box.db_path).search_memory('other', '睡前回顾', 5) == []
 
     asyncio.run(run())

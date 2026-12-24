@@ -225,7 +225,7 @@ def test_v11_to_v12_preserves_outbox_rows_and_backs_up_original_schema(tmp_path)
         )
         con.commit()
         before = dict(con.execute('SELECT * FROM outbox').fetchone())
-        assert migrate(con) == LATEST_VERSION == 13
+        assert migrate(con) == LATEST_VERSION == 14
         after = dict(con.execute('SELECT * FROM outbox').fetchone())
         assert after.pop('sending_since') is None
         assert after == before
@@ -302,7 +302,7 @@ def test_v10_to_v11_preserves_memory_rows_without_provenance_backfill(tmp_path):
             "VALUES (1,'fact','旧记忆','t','user','active','t')"
         )
         con.commit()
-        assert migrate(con) == LATEST_VERSION == 13
+        assert migrate(con) == LATEST_VERSION == 14
         assert con.execute("SELECT content FROM memory_items").fetchone()[0] == "旧记忆"
         assert con.execute("SELECT count(*) FROM memory_sources").fetchone()[0] == 0
     finally:
@@ -327,7 +327,7 @@ def test_v12_to_v13_preserves_rows_and_creates_usage_table(tmp_path):
             con.execute('INSERT INTO schema_version VALUES (?,?)', (version, 't'))
         con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
         con.commit()
-        assert migrate(con) == LATEST_VERSION == 13
+        assert migrate(con) == LATEST_VERSION == 14
         assert con.execute('SELECT qq FROM users').fetchone()[0] == 'owner'
         assert con.execute('SELECT count(*) FROM llm_usage').fetchone()[0] == 0
         assert con.execute(

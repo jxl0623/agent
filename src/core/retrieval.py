@@ -77,18 +77,21 @@ class SearchService:
         ).fetchone()
         return int(row[0]) if row is not None else 0
 
-    def search_memory(self, user_id: str, query: str, limit: int) -> list[MemoryHit]:
+    def search_memory(self, user_id: str, query: str, limit: int, *, now: datetime | None = None) -> list[MemoryHit]:
         query = _validate_search(query, limit)
         if not query or limit == 0:
             return []
         with closing(connect(self.db_path)) as con:
             after_id = self._clear_after(con, user_id)
-            messages = MemoryStore(con).search(user_id, query, limit, after_id=after_id)
+            store = MemoryStore(con)
+            messages = store.dated_evidence(user_id, query, limit, after_id, now or datetime.now(timezone.utc))
+            if messages is None:
+                messages = store.search(user_id, query, limit, after_id=after_id)
             return [
                 MemoryHit(
                     source=f"message:{message.id}",
                     role=message.role,
-                    content=_truncate(message.content),
+                    content=_truncate(store.context_content(message)),
                     occurred_at=_as_utc(message.ts),
                 )
                 for message in messages

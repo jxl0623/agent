@@ -73,7 +73,7 @@ def test_v12_to_v13_and_v1_to_v13_migrations_preserve_data_and_are_repeatable(tm
         apply_through(con, 12)
         con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
         con.commit()
-        assert migrate(con) == LATEST_VERSION == 13
+        assert migrate(con) == LATEST_VERSION == 14
         assert migrate(con) == LATEST_VERSION
         assert con.execute('SELECT qq FROM users').fetchone()[0] == 'owner'
         assert con.execute(
