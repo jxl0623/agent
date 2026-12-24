@@ -8,7 +8,7 @@ from src.core.events import EventStore
 from src.core.metrics import SHANGHAI, utc_text
 from src.core.reading import DEFAULT_TOPICS, ReadingNote, select_reading
 from src.providers.llm import JsonLLMProvider
-from src.providers.news import fetch_all
+from src.providers.reading_sources import fetch_reading
 from src.storage.db import connect
 
 
@@ -41,6 +41,7 @@ class ReadingJob:
                 "WHERE u.qq=? AND i.topic IS NOT NULL AND trim(i.topic)<>'' "
                 'ORDER BY i.curiosity DESC,i.last_explored,i.id', (self.owner_id,),
             )))
+            topics.extend(topic for topic in DEFAULT_TOPICS if topic not in topics)
             return None, topics or list(DEFAULT_TOPICS)
 
     def _save(self, current: datetime, candidate: dict, note: ReadingNote, text: str) -> str:
@@ -88,7 +89,7 @@ class ReadingJob:
         existing, topics = await asyncio.to_thread(self._load, day, dry_run)
         if existing is not None:
             return existing
-        fetched = await fetch_all(now=current)
+        fetched = await fetch_reading(now=current)
         if fetched.stats and len(fetched.errors) == len(fetched.stats):
             raise RuntimeError('all reading sources failed')
         candidates = []

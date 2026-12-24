@@ -1,5 +1,6 @@
 import asyncio
 from contextlib import asynccontextmanager, closing
+from dataclasses import replace
 from datetime import timedelta, timezone
 from email.utils import format_datetime
 from html import escape
@@ -14,9 +15,11 @@ from test_bot_handlers import bot_module
 from test_daily_writing import DIARY
 from test_news import serve_sources
 
+from src.core.reading import DEFAULT_TOPICS
 from src.core.scheduler import SchedulerService
 from src.jobs.daily_writing import DailyWritingJob
 from src.jobs.reading import ReadingJob
+from src.providers import news, reading_sources
 from src.providers.llm import StructuredOutputError
 from src.storage.db import connect
 
@@ -32,11 +35,22 @@ def selection(**changes):
     return {'topic': 'Agent', 'url': URL, 'note': NOTE, 'quote': QUOTE, **changes}
 
 
-def feed(*, summary=EXCERPT, published=READ_NOW - timedelta(hours=1), url=URL):
+def feed(*, summary=EXCERPT, published=READ_NOW - timedelta(hours=1), url=URL, title='本地协议验收：Agent 工具'):
     date = '' if published is None else '<pubDate>' + format_datetime(published.astimezone(timezone.utc)) + '</pubDate>'
     return ('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Local protocol source</title>'
-            '<item><title>本地协议验收：Agent 工具</title><link>' + escape(url) + '</link><description>'
+            '<item><title>' + escape(title) + '</title><link>' + escape(url) + '</link><description>'
             + escape(summary) + '</description>' + date + '</item></channel></rss>').encode()
+
+
+@asynccontextmanager
+async def serve_reading_sources(monkeypatch, handler):
+    async with serve_sources(monkeypatch, handler):
+        base = news.SOURCES[0].url.rsplit('/', 1)[0]
+        monkeypatch.setattr(reading_sources, 'READING_SOURCES', tuple(
+            replace(source, url=f'{base}/{source.key}', timeout=2)
+            for source in reading_sources.READING_SOURCES
+        ))
+        yield
 
 
 @asynccontextmanager
@@ -47,10 +61,13 @@ async def reading_stack(tmp_path, monkeypatch, *, responses=None, body=None, sta
         key = request.match_info['key']
         feed_requests.append(key)
         status = (statuses or {}).get(key, 200)
-        return web.Response(body=feed() if body is None else body, status=status, content_type='application/xml')
+        source = next(s for s in reading_sources.all_reading_sources() if s.key == key)
+        default = (feed(url=f'https://example.org/{key}', title=f'虚构阅读条目 {key}')
+                   if source.topics else feed())
+        return web.Response(body=default if body is None else body, status=status, content_type='application/xml')
 
     async with review_stack(tmp_path, count=0, responses=[selection()] if responses is None else responses) as stack:
-        async with serve_sources(monkeypatch, handler):
+        async with serve_reading_sources(monkeypatch, handler):
             review, box, requests, received, state, ids = stack
             yield ReadingJob(box.db_path, 'owner', review.llm), box, requests, received, state, feed_requests
 
@@ -60,7 +77,7 @@ def test_reading_saves_one_note_interest_and_event_with_source_chain(tmp_path, m
         async with reading_stack(tmp_path, monkeypatch) as (job, box, requests, received, state, fetched):
             text = await job(now=READ_NOW)
             assert NOTE in text and '未抓取全文' in text and URL in text
-            assert len(requests) == 1 and len(fetched) == 3 and not received
+            assert len(requests) == 1 and len(fetched) == 6 and not received
             assert rows(box.db_path, 'outbox') == []
             assert len(rows(box.db_path, 'knowledge_notes')) == 1
             with closing(connect(box.db_path)) as con:
@@ -80,7 +97,7 @@ def test_reading_saves_one_note_interest_and_event_with_source_chain(tmp_path, m
             assert interest['curiosity'] is None and interest['proficiency'] is None
             assert '另一个用户' not in requests[0]['messages'][1]['content']
             assert await ReadingJob(box.db_path, 'owner', job.llm)(now=READ_NOW) == text
-            assert len(requests) == 1 and len(fetched) == 3
+            assert len(requests) == 1 and len(fetched) == 6
     asyncio.run(run())
 
 
@@ -159,7 +176,11 @@ def test_existing_owner_interests_constrain_selection_and_keep_scores(tmp_path, 
                 con.execute("INSERT INTO interests(user_id,topic,curiosity,proficiency) SELECT id,'检索',0.8,0.2 FROM users WHERE qq='owner'")
                 con.execute("INSERT INTO interests(user_id,topic) SELECT id,'他人私有兴趣' FROM users WHERE qq='other'")
             assert await job(now=READ_NOW)
-            assert '检索' in requests[0]['messages'][1]['content']
+            prompt = requests[0]['messages'][1]['content']
+            assert '检索' in prompt
+            options, _ = json.JSONDecoder().raw_decode(prompt.split('\n', 1)[1])
+            assert options['topics'] == ['检索', *DEFAULT_TOPICS]
+            assert '已绑定到其他候选来源的主题' in prompt
             assert '他人私有兴趣' not in requests[0]['messages'][1]['content']
             with closing(connect(box.db_path)) as con:
                 row = con.execute("SELECT i.* FROM interests i JOIN users u ON u.id=i.user_id WHERE u.qq='owner'").fetchone()
@@ -198,16 +219,24 @@ def test_failed_model_run_can_retry_through_scheduler(tmp_path, monkeypatch):
 
 def test_all_source_errors_fail_without_model_or_artifacts(tmp_path, monkeypatch):
     async def run():
-        async with reading_stack(tmp_path, monkeypatch, statuses={'qbitai': 503, 'arxiv': 503, 'google_ai': 503}) as (job, box, requests, received, state, fetched):
-            with pytest.raises(RuntimeError, match='reading sources failed'):
+        async with reading_stack(tmp_path, monkeypatch, statuses={s.key: 503 for s in reading_sources.all_reading_sources()}) as (job, box, requests, received, state, fetched):
+            with closing(connect(box.db_path)) as con:
+                before = list(con.iterdump())
+            with pytest.raises(RuntimeError, match='all reading sources failed'):
                 await job(now=READ_NOW)
-            assert not requests and not rows(box.db_path, 'knowledge_notes')
+            assert not requests and not received
+            assert set(fetched) == {s.key for s in reading_sources.all_reading_sources()}
+            for table in ('knowledge_notes', 'news_items', 'interests'):
+                assert not rows(box.db_path, table)
+            with closing(connect(box.db_path)) as con:
+                assert list(con.iterdump()) == before
     asyncio.run(run())
 
 
-def test_partial_source_failure_uses_successful_source(tmp_path, monkeypatch):
+@pytest.mark.parametrize('key', ['arxiv', 'lithub'])
+def test_partial_source_failure_uses_successful_source(tmp_path, monkeypatch, key):
     async def run():
-        async with reading_stack(tmp_path, monkeypatch, statuses={'arxiv': 503}) as (job, box, requests, received, state, fetched):
+        async with reading_stack(tmp_path, monkeypatch, statuses={key: 503}) as (job, box, requests, received, state, fetched):
             assert await job(now=READ_NOW)
             assert len(requests) == 1
     asyncio.run(run())
@@ -399,3 +428,198 @@ def test_all_business_jobs_keep_one_outbox_worker(tmp_path, monkeypatch, bot_mod
             finally:
                 await bot_module.scheduler_service.shutdown()
     asyncio.run(run())
+
+
+KEYS = {'qbitai', 'arxiv', 'google_ai', 'sciencedaily_space', 'lithub', 'marginalian'}
+
+
+def test_reading_catalog_and_default_topics_keep_originals_and_add_two_topics():
+    assert DEFAULT_TOPICS == ('AI研究', 'Agent', '模型能力', '实际应用', '科普与天文', '书评与文学')
+    assert reading_sources.READING_TOPICS == DEFAULT_TOPICS[-2:]
+    assert tuple(s.key for s in news.SOURCES) == ('qbitai', 'arxiv', 'google_ai')
+    assert all(s.topics == () for s in news.SOURCES)
+    assert [(s.key, s.name, s.kind, s.url, s.topics) for s in reading_sources.READING_SOURCES] == [
+        ('sciencedaily_space', 'ScienceDaily 太空与天文', 'reading',
+         'https://www.sciencedaily.com/rss/space_time.xml', ('科普与天文',)),
+        ('lithub', 'LitHub', 'reading', 'https://lithub.com/feed/', ('书评与文学',)),
+        ('marginalian', 'The Marginalian', 'reading',
+         'https://www.themarginalian.org/feed/', ('书评与文学',)),
+    ]
+    assert all(s.timeout > 0 for s in reading_sources.READING_SOURCES)
+
+
+def test_all_reading_sources_dynamically_reads_both_modules(monkeypatch):
+    original = news.SOURCES
+    ai = news.Source('local_ai', 'Local AI', 'paper', 'http://127.0.0.1/ai')
+    reading = news.Source('local_book', 'Local Book', 'reading', 'http://127.0.0.1/book', topics=('书评与文学',))
+    monkeypatch.setattr(news, 'SOURCES', (ai,))
+    monkeypatch.setattr(reading_sources, 'READING_SOURCES', (reading,))
+    assert reading_sources.all_reading_sources() == (ai, reading)
+    assert len(original) == 3
+
+
+@pytest.mark.parametrize('failure', [None, 'lithub'])
+def test_fetch_reading_fetches_six_concurrently_with_metadata_and_failure_isolation(monkeypatch, failure):
+    async def run():
+        started = []
+        all_started = asyncio.Event()
+
+        async def handler(request):
+            key = request.match_info['key']
+            started.append(key)
+            if set(started) == KEYS:
+                all_started.set()
+            await asyncio.wait_for(all_started.wait(), 1)
+            if key == failure:
+                return web.Response(status=503)
+            return web.Response(body=feed(url=f'https://example.org/{key}', title=f'虚构条目 {key}'))
+
+        async with serve_reading_sources(monkeypatch, handler):
+            sources = {s.key: s for s in reading_sources.all_reading_sources()}
+            result = await asyncio.wait_for(reading_sources.fetch_reading(now=READ_NOW), 2)
+            assert set(started) == set(result.stats) == KEYS
+            assert set(result.errors) == ({failure} if failure else set())
+            assert len(result.items) == (5 if failure else 6)
+            for item in result.items:
+                source = sources[item['source_key']]
+                assert item['source'] == source.name
+                assert item['kind'] == source.kind
+                assert item['topics'] == list(source.topics)
+                assert item['summary'] == EXCERPT and item['published_at']
+                assert result.stats[source.key] == {'status': 'ok', 'fetched': 1, 'items': 1}
+            if failure:
+                assert result.stats[failure] == {'status': 'error', 'fetched': 0, 'items': 0}
+                assert result.errors[failure].startswith('ClientResponseError:')
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('key,topic', [
+    ('sciencedaily_space', '科普与天文'), ('lithub', '书评与文学'), ('marginalian', '书评与文学'),
+])
+def test_bound_non_ai_topic_is_selected_and_saved_with_source_chain(tmp_path, monkeypatch, key, topic):
+    async def run():
+        url = f'https://example.org/{key}'
+        async with reading_stack(tmp_path, monkeypatch, responses=[selection(topic=topic, url=url)]) as stack:
+            job, box, requests, received, state, fetched = stack
+            text = await job(now=READ_NOW)
+            assert topic in text and url in text and NOTE in text
+            assert len(requests) == 1 and set(fetched) == KEYS and not received
+            prompt = requests[0]['messages'][1]['content']
+            options, _ = json.JSONDecoder().raw_decode(prompt.split('\n', 1)[1])
+            projected = {item['url']: item['topics'] for item in options['candidates']}
+            assert projected[url] == [topic] and projected[URL] == []
+            note = rows(box.db_path, 'knowledge_notes')[0]
+            assert note['topic'] == topic and note['summary'] == NOTE
+            raw = json.loads(note['raw'])
+            assert raw['topics'] == [topic] and raw['source_key'] == key and raw['kind'] == 'reading'
+            assert rows(box.db_path, 'interests')[0]['topic'] == topic
+            events = [row for row in rows(box.db_path, 'daily_events') if row['type'] == 'reading']
+            assert len(events) == 1
+            event = events[0]
+            assert event['type'] == 'reading' and event['content'] == text
+            assert event['source_type'] == 'knowledge' and event['source_id'] == note['id']
+            source = rows(box.db_path, 'news_items')[0]
+            assert note['source_id'] == source['id'] and source['source_key'] == key
+            assert source['pushed_at'] is None and rows(box.db_path, 'outbox') == []
+            assert await job(now=READ_NOW) == text
+            assert len(requests) == 1 and len(fetched) == 6
+            assert len(rows(box.db_path, 'knowledge_notes')) == len(rows(box.db_path, 'interests')) == 1
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('topic,url', [
+    ('书评与文学', 'https://example.org/sciencedaily_space'),
+    ('科普与天文', 'https://example.org/lithub'),
+    ('科普与天文', URL), ('书评与文学', URL),
+    ('Agent', 'https://example.org/sciencedaily_space'),
+])
+def test_topic_source_mismatch_repairs_once_then_rejects_without_artifacts(tmp_path, monkeypatch, topic, url):
+    async def run():
+        async with reading_stack(tmp_path, monkeypatch, responses=[selection(topic=topic, url=url)]) as stack:
+            job, box, requests, received, state, fetched = stack
+            with closing(connect(box.db_path)) as con:
+                before = list(con.iterdump())
+            with pytest.raises(StructuredOutputError):
+                await job(now=READ_NOW)
+            assert len(requests) == 2 and not received and set(fetched) == KEYS
+            assert 'topic must match candidate source topics' in requests[1]['messages'][-1]['content']
+            with closing(connect(box.db_path)) as con:
+                assert list(con.iterdump()) == before
+    asyncio.run(run())
+
+
+def test_topic_source_mismatch_can_repair_to_matching_source(tmp_path, monkeypatch):
+    async def run():
+        responses = [selection(topic='科普与天文'),
+                     selection(topic='科普与天文', url='https://example.org/sciencedaily_space')]
+        async with reading_stack(tmp_path, monkeypatch, responses=responses) as stack:
+            job, box, requests, received, state, fetched = stack
+            assert '科普与天文' in await job(now=READ_NOW)
+            assert len(requests) == 2 and len(rows(box.db_path, 'knowledge_notes')) == 1
+            assert not received
+    asyncio.run(run())
+
+
+def test_existing_interests_order_then_default_union_is_read_only_and_owner_scoped(tmp_path, monkeypatch):
+    async def run():
+        async with reading_stack(tmp_path, monkeypatch) as stack:
+            job, box, requests, received, state, fetched = stack
+            with closing(connect(box.db_path)) as con, con:
+                con.execute("INSERT INTO users(qq,created_at) VALUES ('owner','t')")
+                for topic, curiosity, explored in [
+                    ('检索', 0.9, 'b'), ('Agent', 0.8, 'b'), ('书评与文学', 0.8, 'a'),
+                    ('检索', 0.7, 'a'),
+                ]:
+                    con.execute('INSERT INTO interests(user_id,topic,curiosity,last_explored) '
+                                "SELECT id,?,?,? FROM users WHERE qq='owner'", (topic, curiosity, explored))
+                con.execute("INSERT INTO interests(user_id,topic,curiosity) SELECT id,'他人秘密兴趣',1 FROM users WHERE qq='other'")
+            with closing(connect(box.db_path)) as con:
+                before = list(con.iterdump())
+            existing, topics = job._load('2026-11-28', True)
+            assert existing is None
+            assert topics == ['检索', '书评与文学', 'Agent', 'AI研究', '模型能力', '实际应用', '科普与天文']
+            assert len(topics) == len(set(topics)) and '他人秘密兴趣' not in topics
+            with closing(connect(box.db_path)) as con:
+                assert list(con.iterdump()) == before
+            assert not requests and not received and not fetched
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('kind,hours,expected', [
+    ('reading', 48, True), ('reading', 48 + 1 / 3600, False),
+    ('paper', 72, True), ('paper', 72 + 1 / 3600, False),
+])
+def test_reading_and_paper_keep_distinct_excerpt_windows(tmp_path, monkeypatch, kind, hours, expected):
+    async def run():
+        key = 'sciencedaily_space' if kind == 'reading' else 'arxiv'
+        topic = '科普与天文' if kind == 'reading' else 'Agent'
+        async with reading_stack(tmp_path, monkeypatch,
+                                 responses=[selection(topic=topic)],
+                                 body=feed(published=READ_NOW - timedelta(hours=hours)),
+                                 statuses={s.key: 503 for s in reading_sources.all_reading_sources() if s.key != key}) as stack:
+            job, box, requests, received, state, fetched = stack
+            result = await job(now=READ_NOW)
+            assert bool(result) is expected
+            assert len(requests) == int(expected) and not received
+            assert len(rows(box.db_path, 'knowledge_notes')) == int(expected)
+    asyncio.run(run())
+
+
+def test_reading_fetch_rejects_naive_time_before_network(monkeypatch):
+    async def run():
+        async def forbidden(*args, **kwargs):
+            pytest.fail('naive time must be rejected before opening a connection')
+        monkeypatch.setattr(news, '_fetch_source', forbidden)
+        with pytest.raises(ValueError, match='timezone'):
+            await reading_sources.fetch_reading(now=READ_NOW.replace(tzinfo=None))
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('error', [asyncio.CancelledError, RuntimeError])
+def test_reading_fetch_propagates_cancellation_and_programming_errors(monkeypatch, error):
+    async def fail(session, source, fetched_at):
+        raise error()
+
+    monkeypatch.setattr(news, '_fetch_source', fail)
+    with pytest.raises(error):
+        asyncio.run(reading_sources.fetch_reading(now=READ_NOW))

@@ -23,6 +23,7 @@ class Source:
     kind: str
     url: str
     timeout: float = 20.0
+    topics: tuple[str, ...] = ()
 
 
 SOURCES = (
@@ -117,6 +118,7 @@ def _parse(body: bytes, source: Source, fetched_at: str) -> tuple[list[dict], in
             'source': source.name,
             'source_key': source.key,
             'kind': source.kind,
+            'topics': list(source.topics),
             'title': title,
             'url': url,
             'canonical_url': canonical_url(url),
@@ -138,20 +140,21 @@ async def _fetch_source(
     return _parse(body, source, fetched_at)
 
 
-async def fetch_all(now: datetime | None = None) -> NewsFetchResult:
+async def fetch_all(now: datetime | None = None, *, sources=None) -> NewsFetchResult:
     now = now if now is not None else datetime.now(timezone.utc)
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError('now must include a timezone')
+    sources = tuple(SOURCES if sources is None else sources)
     fetched_at = now.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
     async with aiohttp.ClientSession(headers={'User-Agent': USER_AGENT}) as session:
         results = await asyncio.gather(
-            *(_fetch_source(session, source, fetched_at) for source in SOURCES),
+            *(_fetch_source(session, source, fetched_at) for source in sources),
             return_exceptions=True,
         )
     items = []
     stats = {}
     errors = {}
-    for source, result in zip(SOURCES, results):
+    for source, result in zip(sources, results):
         if isinstance(result, BaseException):
             # Only source/network failures are isolated; programming errors and cancellation propagate.
             if not isinstance(result, (aiohttp.ClientError, TimeoutError, ValueError)):

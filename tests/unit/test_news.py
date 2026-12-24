@@ -82,6 +82,8 @@ def test_fetches_three_sources_concurrently_with_metadata(monkeypatch):
         assert items['google_ai']['kind'] == 'company_blog'
         assert all(item['fetched_at'] == '2026-11-25T04:00:00Z' for item in result.items)
         assert items['arxiv']['summary'] == 'Paper summary'
+        assert all(item['topics'] == [] for item in result.items)
+        assert set(result.stats) == {'qbitai', 'arxiv', 'google_ai'}
 
     asyncio.run(run())
 
@@ -225,4 +227,36 @@ def test_fetch_all_normalizes_and_deduplicates_across_sources(monkeypatch):
         assert rss['title_key'] == 'rssarticle'
         assert all(stat['items'] == 1 for stat in result.stats.values())
 
+    asyncio.run(run())
+
+
+def test_source_positional_arguments_remain_compatible():
+    source = news.Source('local', 'Local', 'reading', 'https://example.org/feed')
+    assert source.timeout == 20.0 and source.topics == ()
+    source = news.Source('local', 'Local', 'reading', 'https://example.org/feed', 0.5, ('科普与天文',))
+    assert source.timeout == 0.5 and source.topics == ('科普与天文',)
+
+
+@pytest.mark.parametrize('mode', ['subset', 'empty', 'generator'])
+def test_explicit_sources_controls_items_stats_errors_and_skips_defaults(monkeypatch, mode):
+    async def run():
+        called = []
+
+        async def handler(request):
+            called.append(request.match_info['key'])
+            return web.Response(body=RSS)
+
+        async with serve_sources(monkeypatch, handler):
+            sources = (replace(news.SOURCES[0], topics=('科普与天文',)),)
+            if mode == 'empty':
+                sources = ()
+            elif mode == 'generator':
+                sources = iter(sources)
+            result = await news.fetch_all(now=NOW, sources=sources)
+        assert called == ([] if mode == 'empty' else ['qbitai'])
+        assert set(result.stats) == (set() if mode == 'empty' else {'qbitai'})
+        assert result.errors == {}
+        assert len(result.items) == (0 if mode == 'empty' else 1)
+        if result.items:
+            assert result.items[0]['topics'] == ['科普与天文']
     asyncio.run(run())
