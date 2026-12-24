@@ -57,7 +57,7 @@ def build_spec(service: ReminderService) -> ToolSpec:
 
     return ToolSpec(
         name="reminder_create",
-        description="创建一条提醒",
+        description="创建一条提醒。due_at 使用带时区的 ISO 8601，例如 2026-12-25T15:00:00+08:00；当前北京时间见系统上下文。",
         parameters=ReminderCreateArgs,
         handler=handler,
         owner_only=True,

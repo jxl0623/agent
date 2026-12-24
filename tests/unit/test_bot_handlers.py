@@ -418,3 +418,75 @@ def test_media_dispatch_does_not_call_enabled_tool_loop(bot_module, monkeypatch)
     service.reply_with_media.assert_awaited_once()
     service.tool_loop.run.assert_not_awaited()
     assert incoming.api.send_private_plain_text.await_args.args == ("owner", "图片路径回答")
+
+
+
+def test_diary_owner_receipt_and_shared_command_predicate(bot_module, monkeypatch):
+    from src.core.diary_commands import DiaryCommands, is_diary_command
+    from src.core.metrics import utc_text
+    from src.storage.db import connect
+    from datetime import datetime, timezone
+    from contextlib import closing
+    now = datetime(2026, 12, 24, 3, 35, tzinfo=timezone.utc)
+    monkeypatch.setattr(bot_module.config, 'owner_qq', 'owner')
+    bot_module.conversation_service.clock = lambda: now
+    path = bot_module.conversation_service.db_path
+    bot_module.diary_commands = DiaryCommands(path, 'owner', clock=lambda: now)
+    chat = AsyncMock()
+    monkeypatch.setattr(bot_module.llm_client, 'chat_with_context', chat)
+    incoming = event('owner', '/diary', 'diary-repeated')
+    async def scenario():
+        await bot_module.on_private(incoming)
+        await bot_module.on_private(incoming)
+        other = event('other', '/diary')
+        await bot_module.on_private(other)
+        other.api.send_private_plain_text.assert_not_awaited()
+    asyncio.run(scenario())
+    incoming.api.send_private_plain_text.assert_awaited_once_with('owner', '2026-12-24 暂无日记记录。')
+    chat.assert_not_awaited()
+    assert bot_module.is_diary_command is is_diary_command
+    assert '/diary [YYYY-MM-DD] - 查看日记' in bot_module.HELP_TEXT
+    with closing(connect(path)) as con:
+        assert con.execute('SELECT commands FROM daily_metrics').fetchone()[0] == 1
+        assert con.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == 0
+
+
+def test_self_refresh_is_background_and_registers_0410(bot_module, monkeypatch):
+    started = []
+    monkeypatch.setattr(bot_module.scheduler_service, 'start', lambda bot: started.append(True))
+    async def scenario():
+        entered, release = asyncio.Event(), asyncio.Event()
+        async def refresh():
+            entered.set()
+            await release.wait()
+        service = types.SimpleNamespace(refresh=refresh)
+        bot_module.self_profile_service = service
+        bot_module.self_sync_job = bot_module.SelfSyncJob(service)
+        await bot_module.on_startup()
+        assert started == [True]
+        assert len(bot_module.self_refresh_tasks) == 1
+        await asyncio.wait_for(entered.wait(), 1)
+        job = bot_module.scheduler_service.scheduler.get_job('self_profile_refresh')
+        assert job is not None
+        assert str(job.trigger) == "cron[hour='4', minute='10']"
+        assert str(job.trigger.timezone) == 'Asia/Shanghai'
+        tasks = tuple(bot_module.self_refresh_tasks)
+        release.set()
+        await asyncio.gather(*tasks)
+        await asyncio.sleep(0)
+        assert bot_module.self_refresh_tasks == set()
+    asyncio.run(scenario())
+
+
+def test_background_self_refresh_failure_is_sanitized_and_does_not_stop_startup(bot_module, monkeypatch):
+    logs, started = [], []
+    monkeypatch.setattr(bot_module.logger, 'warning', lambda fmt, name: logs.append((fmt, name)))
+    monkeypatch.setattr(bot_module.scheduler_service, 'start', lambda bot: started.append(True))
+    bot_module.self_profile_service = types.SimpleNamespace(refresh=AsyncMock(side_effect=RuntimeError('private-fault-marker')))
+    async def scenario():
+        await bot_module.on_startup()
+        await asyncio.gather(*tuple(bot_module.self_refresh_tasks))
+    asyncio.run(scenario())
+    assert started == [True]
+    assert logs == [('[自我资料刷新失败] error_type={}', 'RuntimeError')]
+    assert bot_module.self_refresh_tasks == set()

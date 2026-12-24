@@ -23,6 +23,12 @@ from src.core.metrics import SHANGHAI, utc_text
 from src.core.status import StatusService
 from src.core.scheduler import SchedulerService
 from src.core.startup import StartupCompensator
+from src.core.self_context import build_self_context
+from src.core.self_profile import SelfProfileService
+from src.channels.qq_self import NapCatSelfGateway
+from src.providers.avatar import fetch_qq_avatar
+from src.jobs.self_sync import SelfSyncJob
+from src.core.diary_commands import DiaryCommands, is_diary_command
 from src.core.usage import UsageRecorder
 from src.core.outbox import OutboxService
 from src.core.tooling import build_tool_loop
@@ -58,11 +64,15 @@ reading_job = None
 dream_job = None
 backup_job = None
 dream_commands = None
+diary_commands = None
+self_profile_service = None
+self_sync_job = None
+self_refresh_tasks = set()
 outbox_service = None
 news_commands = None
 conversation_lock = asyncio.Lock()
 
-HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（08:00–09:30）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送\n/dream [YYYY-MM-DD] - 查看梦（虚构重组）"
+HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（08:00–09:30）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送\n/dream [YYYY-MM-DD] - 查看梦（虚构重组）\n/diary [YYYY-MM-DD] - 查看日记"
 
 
 @bot.on_startup()
@@ -107,7 +117,21 @@ async def on_startup():
     if daily_writing_job is not None:
         scheduler_service.add_job('daily_writing', CronTrigger(hour=23, minute=30, timezone=SHANGHAI),
                                   daily_writing_job)
+    if self_sync_job is not None:
+        scheduler_service.add_job(
+            'self_profile_refresh', CronTrigger(hour=4, minute=10, timezone=SHANGHAI), self_sync_job,
+        )
     scheduler_service.start(bot)
+    if self_profile_service is not None:
+        async def refresh_self():
+            try:
+                await self_profile_service.refresh()
+            except Exception as exc:
+                logger.warning('[自我资料刷新失败] error_type={}', type(exc).__name__)
+
+        task = asyncio.create_task(refresh_self())
+        self_refresh_tasks.add(task)
+        task.add_done_callback(self_refresh_tasks.discard)
 
 
 
@@ -153,10 +177,15 @@ async def on_private(event: PrivateMessageEvent):
         async with conversation_lock:
             if conversation_service is None:
                 raise RuntimeError("conversation storage is not initialized")
-            if message in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS or is_dream_command(message):
+            if message in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS or is_dream_command(message) or is_diary_command(message):
                 if message == "/status" and status_service is None:
                     raise RuntimeError("status storage is not initialized")
                 if not conversation_service.apply_command(user_id, message, channel_message_id):
+                    return
+                if is_diary_command(message):
+                    if diary_commands is None:
+                        raise RuntimeError('diary commands are not initialized')
+                    await event.api.send_private_plain_text(user_id, await diary_commands.execute(message))
                     return
                 if is_dream_command(message):
                     if dream_commands is None:
@@ -269,6 +298,12 @@ if __name__ == "__main__":
     usage_recorder = UsageRecorder(DEFAULT_DB)
     llm_client.usage = usage_recorder
     vision_provider = VisionProvider(llm_client.client, config.openai.model, usage=usage_recorder)
+    gateway = NapCatSelfGateway(lambda action, params: bot.api.qq._api.call(action, params))
+    self_profile_service = SelfProfileService(
+        DEFAULT_DB, config.owner_qq, gateway, fetch_qq_avatar, vision_provider=vision_provider,
+    )
+    self_sync_job = SelfSyncJob(self_profile_service)
+    diary_commands = DiaryCommands(DEFAULT_DB, config.owner_qq)
     status_service = StatusService(DEFAULT_DB, runtime_status=scheduled_status)
     scheduler_service = SchedulerService(DEFAULT_DB)
     outbox_service = OutboxService(DEFAULT_DB, send_proactive, policy=config.outbox)
@@ -280,6 +315,7 @@ if __name__ == "__main__":
     conversation_service = ConversationService(
         DEFAULT_DB, llm_client, config.conversation.max_history_turns,
         tool_loop=tool_loop, tool_system_prompt=llm_client.build_system_prompt(tool_mode=True),
+        context_provider=lambda user_id, now: build_self_context(DEFAULT_DB, user_id, now),
     )
     morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
     bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)

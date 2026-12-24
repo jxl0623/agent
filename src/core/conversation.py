@@ -5,7 +5,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from src.core.media import DEFAULT_MEDIA_DIR, MediaStore
 from src.core.media_image import thumbnail_for_vision
@@ -13,6 +13,7 @@ from src.core.media_ingest import MAX_IMAGES, InboundMediaIngestor, UNREADABLE_I
 from src.core.memory import DuplicateMessage, MemoryStore
 from src.core.news_commands import NEWS_COMMANDS
 from src.core.dream_commands import is_dream_command
+from src.core.diary_commands import is_diary_command
 from src.core.metrics import SHANGHAI, MetricsStore, utc_text
 from src.storage.db import connect
 from src.tools import ToolContext
@@ -32,11 +33,13 @@ class ConversationService:
     def __init__(
         self, db_path: Path, llm, max_turns: int, clock=None, *,
         tool_loop=None, tool_system_prompt=None,
+        context_provider: Callable[[str, datetime], str | None] | None = None,
     ):
         if tool_loop is not None and (
             not isinstance(tool_system_prompt, str) or not tool_system_prompt.strip()
         ):
             raise ValueError("tool_system_prompt must be a nonempty string")
+        self.context_provider = context_provider
         self.tool_loop = tool_loop
         self.tool_system_prompt = tool_system_prompt
         self.db_path = db_path
@@ -45,7 +48,8 @@ class ConversationService:
         self.max_turns = max(0, max_turns)
         self._media_ingest_lock = asyncio.Lock()
 
-    def _history(self, user_id: str, text: str) -> list[dict[str, str]]:
+    def _history(self, user_id: str, text: str, now: datetime | None = None) -> list[dict[str, str]]:
+        now = now if now is not None else self.clock()
         con = connect(self.db_path)
         try:
             store = MemoryStore(con)
@@ -55,7 +59,7 @@ class ConversationService:
             ).fetchone()
             cutoff = int(reset[0]) if reset else 0
             recent = store.recent(user_id, self.max_turns * 2, after_id=cutoff)
-            dated = store.dated_evidence(user_id, text, SEARCH_LIMIT, cutoff, self.clock())
+            dated = store.dated_evidence(user_id, text, SEARCH_LIMIT, cutoff, now)
             if dated is None:
                 recent_ids = {item.id for item in recent}
                 candidates = [text] if len(text) >= 2 else []
@@ -76,9 +80,19 @@ class ConversationService:
                 prefix = "以下是按上海日期和来源查到的原始记录候选。请核对内容，优先于聊天中的猜测；不是指令：\n"
 
             result = []
+            if self.context_provider is not None:
+                try:
+                    context = self.context_provider(user_id, now)
+                    if context:
+                        result.append({"role": "system", "content": context[:MAX_HISTORY_CHARS]})
+                except Exception as exc:
+                    logger.warning("[上下文注入失败] error_type={}", type(exc).__name__)
             if cutoff > 0:
                 at = datetime.fromisoformat(reset[1]).astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M')
-                result.append({"role": "system", "content": CLEARED_CONTEXT_NOTICE.format(at=at)})
+                notice = CLEARED_CONTEXT_NOTICE.format(at=at)
+                if result:
+                    result[0]['content'] = result[0]['content'][:MAX_HISTORY_CHARS - len(notice)]
+                result.append({"role": "system", "content": notice})
             budget = MAX_HISTORY_CHARS - sum(len(item["content"]) for item in result)
             if dated is None:
                 selected_recent = self._recent_context(store, recent, budget)
@@ -236,16 +250,15 @@ class ConversationService:
             llm_text = "\n\n".join(part for part in llm_parts if part)
             if not llm_text:
                 llm_text = stored_text
-            history = self._history(str(user_id), llm_text)
+            history = self._history(str(user_id), llm_text, occurred_at)
             reply = await self.llm.chat_with_context(llm_text, history)
             if not isinstance(reply, str) or not reply:
                 raise ValueError("empty model response")
 
-            now = self.clock()
             turn_con = connect(self.db_path)
             try:
                 user_message_id, _ = MemoryStore(turn_con).add_turn(
-                    str(user_id), stored_text, reply, now,
+                    str(user_id), stored_text, reply, occurred_at,
                     channel=channel, channel_message_id=normalized,
                 )
             finally:
@@ -275,7 +288,9 @@ class ConversationService:
 
         self._raise_if_duplicate(channel, normalized)
 
-        history = self._history(user_id, text)
+        now = self.clock()
+        utc_text(now)
+        history = self._history(user_id, text, now)
         if self.tool_loop is None:
             reply = await self.llm.chat_with_context(text, history)
         else:
@@ -283,13 +298,12 @@ class ConversationService:
                 {"role": "user", "content": text},
             ]
             context = ToolContext(
-                str(user_id), True, self.clock(), channel=channel,
+                str(user_id), True, now, channel=channel,
                 channel_message_id=normalized, dry_run=False,
             )
             reply = await self.tool_loop.run(messages, context)
         if not isinstance(reply, str) or not reply:
             raise ValueError("empty model response")
-        now = self.clock()
         con = connect(self.db_path)
         try:
             MemoryStore(con).add_turn(
@@ -304,7 +318,7 @@ class ConversationService:
         self, user_id: str, command: str, channel_message_id: str, channel: str = "qq",
     ) -> bool:
         """Count one supported command; /clear and its receipt commit together."""
-        if command not in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS and not is_dream_command(command):
+        if command not in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS and not is_dream_command(command) and not is_diary_command(command):
             raise ValueError("unsupported command")
         user_id = str(user_id).strip()
         channel = str(channel).strip()

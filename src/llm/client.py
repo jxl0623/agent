@@ -85,7 +85,7 @@ class LLMClient:
                 "\n创建备忘/提醒前确认内容和时间明确且来自用户请求，不明确先提问，不擅自创建。"
                 "\n工具失败或查不到时如实说明，不假装成功。"
             )
-        return prompt
+        return prompt + "\n涉及当前日期/时间时以系统上下文为准；没有提供就直说不知道，不要猜。"
 
     def build_messages(self, user_message, history=None, *, tool_mode=False) -> list[dict]:
         return [{"role": "system", "content": self.build_system_prompt(tool_mode=tool_mode)}] + (

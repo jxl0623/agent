@@ -85,9 +85,19 @@ class Config:
         # 唯一 owner：非 owner 私聊不触发 LLM
         self.owner_qq = os.getenv('OWNER_QQ', '').strip()
 
-        # 加载 System Prompt（简化版默认人设）
-        self.system_prompt = os.getenv('SYSTEM_PROMPT',
-            "你是一个友好、幽默的 AI 助手，喜欢用轻松的语气和用户聊天。")
+        prompt = os.getenv('SYSTEM_PROMPT', '').strip()
+        explicit_file = os.getenv('SYSTEM_PROMPT_FILE', '').strip()
+        if not prompt:
+            prompt_file = Path(explicit_file) if explicit_file else ROOT_DIR / 'src' / 'prompts' / 'chat.md'
+            if explicit_file:
+                if not prompt_file.is_file():
+                    raise ValueError('SYSTEM_PROMPT_FILE must be an existing nonempty file')
+                prompt = prompt_file.read_text(encoding='utf-8').strip()
+                if not prompt:
+                    raise ValueError('SYSTEM_PROMPT_FILE must be an existing nonempty file')
+            elif prompt_file.is_file():
+                prompt = prompt_file.read_text(encoding='utf-8').strip()
+        self.system_prompt = prompt or "你是一个友好、幽默的 AI 助手，喜欢用轻松的语气和用户聊天。"
 
         # 日志级别
         self.log_level = os.getenv('LOG_LEVEL', 'INFO').upper()

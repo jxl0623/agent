@@ -110,3 +110,58 @@ def test_invalid_media_daily_limit_fails_fast(monkeypatch, value):
     monkeypatch.setenv('MEDIA_DAILY_LIMIT', value)
     with pytest.raises(ValueError):
         Config()
+
+
+
+def test_prompt_environment_has_priority_over_missing_explicit_file(monkeypatch, tmp_path):
+    from src.config import Config
+    monkeypatch.setenv('SYSTEM_PROMPT', '  优先的测试提示  ')
+    monkeypatch.setenv('SYSTEM_PROMPT_FILE', str(tmp_path / 'missing.md'))
+    assert Config().system_prompt == '优先的测试提示'
+
+
+def test_prompt_explicit_utf8_file_over_default(monkeypatch, tmp_path):
+    from src.config import Config
+    monkeypatch.setenv('SYSTEM_PROMPT', '  ')
+    file = tmp_path / 'prompt.md'
+    file.write_text('  自定义测试提示\n', encoding='utf-8')
+    monkeypatch.setenv('SYSTEM_PROMPT_FILE', str(file))
+    assert Config().system_prompt == '自定义测试提示'
+
+
+@pytest.mark.parametrize('content', [None, '', '   \n'])
+def test_explicit_prompt_missing_or_empty_fails(monkeypatch, tmp_path, content):
+    from src.config import Config
+    monkeypatch.delenv('SYSTEM_PROMPT', raising=False)
+    file = tmp_path / 'prompt.md'
+    if content is not None:
+        file.write_text(content, encoding='utf-8')
+    monkeypatch.setenv('SYSTEM_PROMPT_FILE', str(file))
+    with pytest.raises(ValueError, match='SYSTEM_PROMPT_FILE'):
+        Config()
+
+
+@pytest.mark.parametrize('content', [None, '', ' 默认测试提示 '])
+def test_default_prompt_file_then_fallback(monkeypatch, tmp_path, content):
+    import src.config as module
+    monkeypatch.delenv('SYSTEM_PROMPT', raising=False)
+    monkeypatch.setenv('SYSTEM_PROMPT_FILE', '  ')
+    monkeypatch.setattr(module, 'ROOT_DIR', tmp_path)
+    if content is not None:
+        file = tmp_path / 'src' / 'prompts' / 'chat.md'
+        file.parent.mkdir(parents=True)
+        file.write_text(content, encoding='utf-8')
+    expected = '默认测试提示' if content and content.strip() else '你是一个友好、幽默的 AI 助手，喜欢用轻松的语气和用户聊天。'
+    assert module.Config().system_prompt == expected
+
+
+def test_persona_is_verbatim_approved_text_and_default_loads_it(monkeypatch):
+    from pathlib import Path
+    import src.config as module
+    root = Path(__file__).resolve().parents[2]
+    import hashlib
+    actual = (root / 'src' / 'prompts' / 'chat.md').read_text(encoding='utf-8').strip()
+    assert hashlib.sha256(actual.encode('utf-8')).hexdigest() == 'e753290a98312a3d60e2ad0a2477c5186c950e3743140154c396e31c0b956fb8'
+    monkeypatch.delenv('SYSTEM_PROMPT', raising=False)
+    monkeypatch.delenv('SYSTEM_PROMPT_FILE', raising=False)
+    assert module.Config().system_prompt == actual

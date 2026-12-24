@@ -711,3 +711,72 @@ def test_bad_image_thumbnail_falls_back_to_original_bytes(db_path, tmp_path, mon
         assert Path(row['path']).read_bytes() == PNG
     finally:
         con.close()
+
+
+@pytest.mark.parametrize('mode', ['plain', 'tool', 'media'])
+def test_self_context_injected_once_and_one_clock_for_entire_turn(db_path, tmp_path, mode):
+    from contextlib import closing
+    from unittest.mock import Mock
+    from PIL import Image
+    now = datetime(2026, 12, 24, 3, 35, tzinfo=timezone.utc)
+    clock = Mock(return_value=now)
+    provider = Mock(return_value='[当前上下文] 固定时间')
+    llm = AsyncMock()
+    llm.chat_with_context.return_value = '回复'
+    loop = SimpleNamespace(run=AsyncMock(return_value='回复')) if mode == 'tool' else None
+    service = ConversationService(db_path, llm, 4, clock=clock, context_provider=provider,
+                                  tool_loop=loop, tool_system_prompt='基础系统' if loop else None)
+    if mode == 'media':
+        photo = tmp_path / 'photo.png'
+        Image.new('RGB', (3, 3), 'blue').save(photo)
+        asyncio.run(service.reply_with_media(media_event('图片测试', [image(photo)]), 'u1', 'self-media',
+                    vision_provider=VisionStub(vision_output()), allowed_local_roots=(tmp_path,),
+                    media_dir=tmp_path / 'media'))
+    else:
+        asyncio.run(service.reply('u1', '固定时间测试', 'self-' + mode))
+    clock.assert_called_once_with()
+    provider.assert_called_once_with('u1', now)
+    if loop:
+        outgoing, context = loop.run.await_args.args
+        assert outgoing[:2] == [{'role': 'system', 'content': '基础系统'},
+                                {'role': 'system', 'content': '[当前上下文] 固定时间'}]
+        assert context.now == now
+        llm.chat_with_context.assert_not_awaited()
+    else:
+        assert llm.chat_with_context.await_args.args[1][0] == {'role': 'system', 'content': '[当前上下文] 固定时间'}
+    with closing(connect(db_path)) as con:
+        times = con.execute('SELECT ts FROM messages').fetchall()
+        assert len(times) == 2
+        assert all(datetime.fromisoformat(row[0]) == now for row in times)
+
+
+def test_context_provider_failure_does_not_change_reply_or_leak_error(db_path, monkeypatch):
+    from src.core import conversation
+    logs = []
+    monkeypatch.setattr(conversation.logger, 'warning', lambda fmt, name: logs.append((fmt, name)))
+    def broken(user_id, now):
+        raise RuntimeError('private-fault-marker')
+    llm = AsyncMock()
+    llm.chat_with_context.return_value = 'ok'
+    service = ConversationService(db_path, llm, 4, clock=lambda: NOW, context_provider=broken)
+    assert asyncio.run(service.reply('u1', 'hello', 'self-error')) == 'ok'
+    assert logs == [('[上下文注入失败] error_type={}', 'RuntimeError')]
+    assert llm.chat_with_context.await_args.args[1] == []
+
+
+def test_context_budget_and_clear_notice_order(db_path):
+    llm = AsyncMock()
+    llm.chat_with_context.return_value = 'a' * 1800
+    service = ConversationService(db_path, llm, 4, clock=lambda: NOW,
+                                  context_provider=lambda user, now: 'context:' + 'c' * 592)
+    asyncio.run(service.reply('u1', '历史' * 1800, 'self-budget-1'))
+    asyncio.run(service.reply('u1', '再次询问', 'self-budget-2'))
+    history = llm.chat_with_context.await_args.args[1]
+    assert sum(len(m['content']) for m in history) <= 6000
+    assert history[0]['content'].startswith('context:')
+    service.clear('u1')
+    asyncio.run(service.reply('u1', '清空后', 'self-budget-3'))
+    history = llm.chat_with_context.await_args.args[1]
+    assert history[0]['content'].startswith('context:')
+    assert '[context_reset]' in history[1]['content']
+    assert sum(len(m['content']) for m in history) <= 6000
