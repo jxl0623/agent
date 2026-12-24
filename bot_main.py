@@ -23,7 +23,7 @@ from src.core.metrics import SHANGHAI, utc_text
 from src.core.status import StatusService
 from src.core.scheduler import DailyWindow, SchedulerService
 from src.core.startup import StartupCompensator
-from src.core.self_context import build_self_context
+from src.core.self_context import build_context_with_reading_hint
 from src.core.self_profile import SelfProfileService
 from src.channels.qq_self import NapCatSelfGateway
 from src.providers.avatar import fetch_qq_avatar
@@ -316,7 +316,7 @@ if __name__ == "__main__":
     conversation_service = ConversationService(
         DEFAULT_DB, llm_client, config.conversation.max_history_turns,
         tool_loop=tool_loop, tool_system_prompt=llm_client.build_system_prompt(tool_mode=True),
-        context_provider=lambda user_id, now: build_self_context(DEFAULT_DB, user_id, now),
+        context_provider=lambda user_id, now: build_context_with_reading_hint(DEFAULT_DB, user_id, now),
     )
     morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service, window=morning_window)
     bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
