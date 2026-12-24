@@ -12,7 +12,7 @@ from src.core.web_summary import WebSummarizer
 from src.providers.llm import JsonLLMProvider, ToolCallingProvider
 from src.providers.web import WebFetcher
 from src.tools import ToolRegistry
-from src.tools import get_news, memo_create, reminder_create
+from src.tools import get_news, memo_create, read_diary, reminder_create
 from src.tools import search_knowledge, search_memory, summarize_url
 
 
@@ -31,6 +31,7 @@ def build_tool_registry(
             fetcher if fetcher is not None else WebFetcher(), json_llm,
         )),
         get_news.build_spec(NewsQueryService(db_path)),
+        read_diary.build_spec(db_path),
     ):
         registry.register(spec)
     return registry

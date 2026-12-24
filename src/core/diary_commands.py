@@ -15,6 +15,14 @@ def is_diary_command(command: str) -> bool:
     return bool(command.split()) and command.split(maxsplit=1)[0] == '/diary'
 
 
+def read_diary_record(db_path: Path | str, owner_id: str, day: date) -> tuple | None:
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + '?mode=ro', uri=True)) as con:
+        return con.execute(
+            'SELECT d.content,d.source_event_ids,d.mood FROM diaries d JOIN users u ON u.id=d.user_id '
+            'WHERE u.qq=? AND d.date=?', (owner_id, day.isoformat()),
+        ).fetchone()
+
+
 class DiaryCommands:
     def __init__(self, db_path: Path | str, owner_id: str, *, clock=None):
         self.db_path = Path(db_path)
@@ -24,17 +32,14 @@ class DiaryCommands:
         self.clock = clock if clock is not None else lambda: datetime.now(timezone.utc)
 
     def _read(self, day: date) -> str:
-        with closing(sqlite3.connect(self.db_path.resolve().as_uri() + '?mode=ro', uri=True)) as con:
-            row = con.execute(
-                'SELECT d.content,d.source_event_ids FROM diaries d JOIN users u ON u.id=d.user_id '
-                'WHERE u.qq=? AND d.date=?', (self.owner_id, day.isoformat()),
-            ).fetchone()
+        row = read_diary_record(self.db_path, self.owner_id, day)
         if row is None:
             return f'{day.isoformat()} 暂无日记记录。'
-        content, raw_ids = row
+        content, raw_ids, mood = row
+        mood_line = f'心情：{mood}\n' if mood else ''
         ids = json.loads(raw_ids) if raw_ids else []
         sources = '、'.join(str(item) for item in ids) if ids else '未记录（历史数据，无法核验）'
-        return f'{day.isoformat()} 日记\n{content}\n来源事件：{sources}'
+        return f'{day.isoformat()} 日记\n{mood_line}{content}\n来源事件：{sources}'
 
     async def execute(self, command: str) -> str:
         if not is_diary_command(command):

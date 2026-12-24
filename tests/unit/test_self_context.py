@@ -158,3 +158,14 @@ def test_space_is_removed_before_activity_and_core_is_last(db):
         for label in ('昵称：', '个性签名：', '我的头像画面：', 'QQ 在线：'):
             assert label in result
     assert '…' in build_self_context(db, 'owner', NOW, max_chars=410)
+
+
+def test_diary_mood_is_never_injected(db):
+    with closing(connect(db)) as con, con:
+        con.execute("INSERT INTO diaries(user_id,date,content,mood) VALUES (1,'2026-12-24',?,?)",
+                    ('private-diary-content-marker', 'private-mood-marker'))
+    before = db.read_bytes()
+    result = build_self_context(db, 'owner', NOW)
+    assert 'private-diary-content-marker' not in result
+    assert 'private-mood-marker' not in result
+    assert db.read_bytes() == before

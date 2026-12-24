@@ -231,6 +231,7 @@ def test_reading_source_is_required_in_generated_diary_and_summary(tmp_path, mon
                 event_id = con.execute("SELECT id FROM daily_events WHERE type='reading'").fetchone()[0]
             diary = DIARY.replace('本地协议验收记录 0：今天阅读了测试材料。', QUOTE)
             response = {'summary': '源提要中的原文「' + QUOTE + '」', 'diary': diary,
+                        'mood': '有所收获', 'diary_event_ids': [event_id],
                         'evidence': [{'event_id': event_id, 'quote': QUOTE}]}
             requests.clear()
             # The second local protocol service verifies the real writing call against the saved reading event.
@@ -321,6 +322,7 @@ def test_daily_writing_rejects_omitted_reading_event(tmp_path, monkeypatch):
                                                         READ_NOW.astimezone(timezone.utc), 'memo', 10)
             diary = DIARY.replace('本地协议验收记录 0：今天阅读了测试材料。', quote)
             response = {'summary': f'备忘「{quote}」', 'diary': diary,
+                        'mood': '有所收获', 'diary_event_ids': [event_id],
                         'evidence': [{'event_id': event_id, 'quote': quote}]}
             async with review_stack(tmp_path / 'writing-service', count=0, responses=[response]) as (review, _, writing_requests, deliveries, state, ids):
                 with pytest.raises(StructuredOutputError):

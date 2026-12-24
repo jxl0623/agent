@@ -66,3 +66,14 @@ def test_receipts_and_predicate_are_shared(diary):
 
 def test_diary_owner_isolation(diary):
     assert '暂无' in asyncio.run(DiaryCommands(diary[0], 'other', clock=lambda: NOW).execute('/diary'))
+
+
+@pytest.mark.parametrize('mood', ['认真期待', None])
+def test_diary_mood_after_title_and_before_body_without_writes(diary, mood):
+    path, commands = diary
+    with closing(connect(path)) as con, con:
+        con.execute("UPDATE diaries SET mood=? WHERE date='2026-12-25'", (mood,))
+    before = path.read_bytes()
+    mood_line = f'心情：{mood}\n' if mood else ''
+    assert asyncio.run(commands.execute('/diary')) == f'2026-12-25 日记\n{mood_line}虚构日记\n来源事件：1、2'
+    assert path.read_bytes() == before

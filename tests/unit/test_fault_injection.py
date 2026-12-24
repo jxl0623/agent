@@ -42,6 +42,7 @@ class ScriptedLLM:
             payload = {
                 'summary': f'当天记录原文：「{QUOTE}」。',
                 'diary': DIARY,
+                'mood': '认真期待', 'diary_event_ids': [self.event_id],
                 'evidence': [{'event_id': self.event_id, 'quote': QUOTE}],
             }
         elif schema_model.__name__ == 'Dream':

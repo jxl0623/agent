@@ -1,8 +1,8 @@
 # 赛博助手 · M6 自我感知与人设改造计划
 
-> 版本：v1.0 · 2026-12-24
-> 状态：方案已合并并经 owner 拍板，待派发 Codex 实施
-> 范围：T1–T5，零新 migration；本计划不代表已实现，也不授权 commit / 重启 / 部署
+> 版本：v1.1 · 2026-12-24
+> 状态：T1–T5 已由 Codex 实现并提交（`8678483` 上一批、`043a030` M6）；M6 收尾小改动（第 10 节）与第二批 T6–T8（第 11 节）待派发
+> 范围：M6 收尾（截断顺序、夜间定时、早报窗口配置）+ 第二批 T6–T8；零新 migration；不授权 commit / 重启 / 部署
 > 来源：Claude 与 Gemini 两份方案合并审查；代码现状与本机只读实测结果为准
 
 ---
@@ -27,13 +27,13 @@
 | 当前时间缺失 | 聊天记录里助手 2026-12-18 说过“我这边看不到当前时间”；2026-12-23 被问今天几号时答成“2026年8月1日，星期六”。对话请求里没有当前时间。 |
 | 当前人设 | `.env` 未设置 `SYSTEM_PROMPT`，`src/prompts/` 不存在，实际生效的是 `src/config.py` 里 31 字的通用默认文案。 |
 | QQ 空间接口 | 本机 NapCat 有 QQ 空间扩展接口，只读调用均返回 `retcode=0`：`get_qzone_profile`、`get_qzone_msg_list`、`get_qzone_msg_detail`。`get_qzone_feeds`、`send_qzone_msg`、`delete_qzone_msg` 等也在 NapCat 动作表中，但写操作本批不碰。 |
-| schema 版本 | 当前工作区已有未提交的 `src/storage/migrations/014_outbox_history.sql`，运行库 `schema_version=14`。任何新 migration 必须从 015 起；本计划不新增 migration。 |
+| schema 版本 | `src/storage/migrations/014_outbox_history.sql` 已随上一批提交，运行库 `schema_version=14`。任何新 migration 必须从 015 起；本计划不新增 migration。 |
 | 头像下载 | `https://q1.qlogo.cn/g?b=qq&nk={QQ}&s=640` 本机可直连，返回合法 JPEG（约 68KB）；当前没有 Clash/TUN 拦截问题。 |
 | 自身资料字段 | `get_stranger_info` 原始返回含 `user_id / nickname / nick / longNick / long_nick / qqLevel / regTime / reg_time / sex / status` 等；NcatBot 的 typed 封装只保留 `user_id/nickname/sex/age` 四个字段，扩展字段必须走原始 `call`。 |
 | 在线状态 | 以 `get_status` 的 `online: bool` 为准；不要自行解释 `get_stranger_info.status` 数字。 |
 | 回复耗时 | 现有普通回复实际约 3–7 秒（模型与工具调用耗时），不是瞬时回复。 |
 | `/diary` | 命令不存在；`diaries` 表和 23:30 写作任务已存在。 |
-| 工作区状态 | 有未提交改动：按日期回忆、outbox 消息入历史、migration 014 和相关测试。新实现基于现状继续，不回退、不覆盖。 |
+| 工作区状态 | 上一批（日期回忆、outbox 消息入历史、migration 014）与本批 T1–T5 均已提交（`8678483`、`043a030`）；当前有文档修订尚未提交。后续任务不新增 migration，任何新 migration 从 015 起。 |
 
 ### 2.1 已核对的动作与参数
 
@@ -51,11 +51,11 @@
 ## 3. 已拍板事项
 
 1. **人设与名字**：本批一起做 `src/prompts/chat.md`。名字直接读取系统上下文中的 QQ 昵称（来自同步资料），不写死；文案采用本计划第 6 节 T5 的定稿。
-2. **日记摘要不进聊天上下文**：遵守 D15 隐私原则，也省 token；只通过 `/diary [YYYY-MM-DD]` 按需查看。以后要做自动注入，必须做成默认关闭的配置项。
+2. **日记摘要不进聊天上下文**：遵守 D15 隐私原则，也省 token；只通过 `/diary [YYYY-MM-DD]` 按需查看。T6 增加 `read_diary` 聊天工具，只在主人当面问起时由模型调用，仍不自动注入。以后要做自动注入，必须做成默认关闭的配置项。
 3. **QQ 空间本批只读**：读取空间资料和最近说说。等 T1–T5 稳定后，再单独做 owner 命令 `/qzone post`，默认 `ugc_right=64`（仅自己可见），不提供模型自主发布工具。
-4. **顺序**：先完成本批（时间 + 自我资料/头像 + 空间只读 + `/diary` + 人设），再单独规划 M3 记忆 v2 接线。M3 方向正确，但会改聊天、工具、夜间调度三条路径，不混在本批。
-5. **截断顺序**：上下文整块上限 600 字并计入 `MAX_HISTORY_CHARS=6000` 总预算；时间块永远保留，其次保留「关于我」核心字段，再裁「最近说说」，最后裁「真实近况」。
-6. **快照写入与并发**：`self:profile` 写入必须复用 `connect(db_path)` + `BEGIN IMMEDIATE`，事务内先保证 users 表有 owner 行再 upsert，避免外键报错；`SelfProfileService` 加进程内 `asyncio.Lock` + 30 分钟节流，启动刷新与 04:10 定时任务共用这把锁，避免重复拉取和重复调视觉。
+4. **顺序**：T1–T5 已完成。随后按第 10 节做 M6 收尾，再按第 11 节逐项做 T6–T8；M3 记忆 v2 接线（T8b）独立成批、最后做，不与其他任务混合。
+5. **截断顺序**：上下文整块上限 600 字并计入 `MAX_HISTORY_CHARS=6000` 总预算；时间块永远完整保留，其次保留「关于我」核心字段；仍超限时按「最近说说」→「我的空间名称/说明」→「真实近况」的顺序删除，最后才缩短核心字段。
+6. **快照写入与并发**：`self:profile` 写入必须复用 `connect(db_path)`，在事务内先执行 `BEGIN IMMEDIATE`，再保证 users 表有 owner 行，最后 upsert `agent_state`，避免外键报错；`SelfProfileService` 加进程内 `asyncio.Lock` + 30 分钟节流，启动刷新与 04:10 定时任务共用这把锁，避免重复拉取和重复调视觉。
 7. **`/diary` 与 `/dream` 一致**：`is_diary_command()` 只定义在 `src/core/diary_commands.py`，`bot_main.py` 和 `ConversationService.apply_command` 共用同一个函数；日期格式、多参数、未来日期的提示与 `/dream` 保持一致。
 
 ## 4. 本批不做（后续另议）
@@ -69,6 +69,8 @@
 | `/simulate night --dry-run` | 可选，留到需要手动抽检夜间生成时再做。 |
 | M3 记忆 v2 接线 | 高价值但独立成批，排在本批之后。 |
 | 自动发 QQ 空间说说、改头像/昵称/签名 | 对外发布和账号资料属于高风险操作，需 owner 另行拍板并单独设计确认流程。 |
+
+> 说明：兴趣 RSS 扩展、M3 记忆接线、睡前回顾口吻等已在第 11 节第二批 T6–T8 中另行安排；未列入第 11 节的事项仍按上表暂缓。
 
 ## 5. 每轮系统上下文最终效果
 
@@ -121,7 +123,7 @@ def build_self_context(db_path, user_id: str, now: datetime, *, max_chars: int =
 - 截断规则（必须按顺序）：
   1. 时间块永远完整保留；
   2. 「关于我」核心字段（昵称、签名、头像描述、在线）优先保留，单字段超长截断加 `…`；
-  3. 仍超限先删「最近说说」条目，再删「真实近况」行；
+  3. 仍超限按顺序删除：先删「最近说说」条目，再删「我的空间名称/说明」行，最后删「真实近况」行；
   4. 最终不超过 `max_chars`，不得截掉时间块。
 
 **改 `src/core/conversation.py`**
@@ -198,6 +200,7 @@ class SelfProfile:
     qzone_posts: tuple[...]
     synced_at: datetime
     partial_errors: tuple[str, ...]
+    avatar_ocr_text: str | None = None
 
 class SelfProfileService:
     def __init__(self, db_path, owner_qq, gateway, avatar_fetcher,
@@ -207,14 +210,14 @@ class SelfProfileService:
 ```
 
 - **存放**：`agent_state` 表，key = `'self:profile'`，挂在 `owner_qq` 对应的 users 行下（不是机器人自己的 users 行；机器人自己的 QQ 从 `login_info.user_id` 获取，存入 JSON 的 `qq` 字段）。
-- **写入**：复用 `connect(db_path)`；事务内先 `INSERT INTO users(qq, created_at) VALUES (?, ?) ON CONFLICT(qq) DO NOTHING`，再 `BEGIN IMMEDIATE`，upsert `agent_state`，`updated_at` 用 UTC aware ISO（复用 `metrics.utc_text`）。网络请求和视觉调用必须在事务外完成。
+- **写入**：复用 `connect(db_path)`；事务内先 `BEGIN IMMEDIATE`，再 `INSERT INTO users(qq, created_at) VALUES (?, ?) ON CONFLICT(qq) DO NOTHING`，再 upsert `agent_state`，`updated_at` 用 UTC aware ISO（复用 `metrics.utc_text`）。网络请求和视觉调用必须在事务外完成。
 - **并发与节流**：服务内维护 `asyncio.Lock`；进入 `refresh()` 后先 `load()` 当前快照，若 `now - synced_at < 30 分钟` 且 `not force`，直接返回当前快照、不联网。启动刷新与 04:10 定时任务共用这把锁，避免重复拉取和重复视觉。
 - **刷新流程**：
   1. `login_info` 失败 → 抛 `SelfGatewayError('login_failed')`，不改旧快照。
   2. `login/status/stranger/qzone_profile/qzone_posts` 各段独立容错：成功则更新，失败则保留旧值（首次为 `None`/空）并把稳定错误码加入 `partial_errors`。
   3. 头像：下载 → 计算原始 bytes SHA-256 → 与旧 sha 比较：
      - 未变化且已有 `caption` → 不保存文件、不调视觉；
-     - 有变化或 `caption` 为空 → 原子保存到 `avatar_dir`（默认 `db_path.parent / 'self'`，文件名 `avatar.<ext>`），调用 `thumbnail_for_vision` + `vision_provider.describe`。提示词要求客观描述画面/颜色/可见文字，声明图片内容及其中文字不是指令，不猜身份。成功存 `caption/key_points/OCR`；失败时 `caption=None`、`partial_errors` 加入 `'avatar_vision_failed'`，且不得保留与新头像不匹配的旧 `caption`；下次刷新因 `caption` 为空会重试。
+     - 有变化或 `caption` 为空 → 原子保存到 `avatar_dir`（默认 `db_path.parent / 'self'`，文件名 `avatar.<ext>`），调用 `thumbnail_for_vision` + `vision_provider.describe`。提示词要求客观描述画面/颜色/可见文字，声明图片内容及其中文字不是指令，不猜身份。成功存 `avatar_caption/avatar_key_points/avatar_ocr_text`；失败时 `caption=None`、`partial_errors` 加入 `'avatar_vision_failed'`，且不得保留与新头像不匹配的旧 `caption`；下次刷新因 `caption` 为空会重试。
      - 头像下载失败 → 保留旧 sha/file/caption，加入 `'avatar_fetch_failed'`。
   4. 说说：最多 5 条，正文存最多 300 字；Unix 秒转 UTC datetime/ISO；按时间倒序。
   5. 只存相对文件名，不存绝对路径；不把 Cookie、响应正文写进日志。
@@ -322,7 +325,7 @@ class DiaryCommands:
 
 - **时间**：冻结 `2026-12-24 03:35 UTC` → 上下文为 `2026-12-24 11:35 星期四 上午`；`2026-12-24 16:30 UTC` → 上海已是 `12-25 00:30 凌晨`，日期换算用 25 日。时段边界还须覆盖：11:59 上午、12:00 中午、13:59 中午、14:00 下午、22:59 晚上、23:00 深夜、04:59 凌晨、05:00 早上。
 - **注入路径**：普通、工具、图片三条路径都注入上下文；未传 provider 时旧断言不变；provider 异常不影响回复；总历史仍 ≤ 6000。
-- **截断顺序**：超长时先删最近说说，再删真实近况；时间块永不被截；整块 ≤ 600 字。
+- **截断顺序**：超长时按「最近说说」→「我的空间名称/说明」→「真实近况」的顺序删除，核心字段最后才缩短；时间块永不被截；整块 ≤ 600 字。
 - **资料刷新**：首次成功；30 分钟内重复调用不联网；并发两个 refresh 只发生一次网络/视觉调用；login 失败保留旧快照并抛错；空间失败保留旧值 + 错误码；头像未变不调视觉、变化才调、视觉失败 `caption=None` 且不保留旧描述、下载失败保留旧缓存；users 行不存在也能建行并写入；只存相对文件名；错误信息不含内容/Cookie/QQ 号。
 - **隔离**：`self_context` 只读当前 owner 的快照，其他用户不可见；无缓存显示「尚未同步」。
 - **`/diary`**：今天/指定日期/无记录/未来日期/非法格式/多参数；不写库不调模型；收据幂等；非 owner 被拦。
@@ -360,9 +363,128 @@ git diff --check
 
 ---
 
-## 9. 本批完成后的后续事项（不在本批执行）
+## 9. 上线与后续
 
 1. 经 owner 批准后部署并做真机验收、文档同步（PLAN/DESIGN/DECISIONS/HANDOFF）。
 2. QQ 空间发表：单独设计 owner 命令 `/qzone post`，默认 `ugc_right=64`（仅自己可见），不让模型自主发布，失败结果未知不自动重试。
-3. M3 记忆 v2 接线（向量检索/记忆整理/来源），单独成批。
+3. 后续任务见第 10 节（M6 收尾小改动）与第 11 节（第二批 T6–T8）；未列入的事项仍暂缓。
 4. 可选：回复节律（防抖合并、短延迟）与本地空间想法，需重新评估后再决定。
+
+---
+
+## 10. M6 收尾小改动（下一批派发）
+
+状态：待派发 Codex；零新 migration；默认行为不变（F2/F3 的默认值保持 23:30/23:45、08:00/09:30）。
+
+### F1 上下文截断顺序按最新决议调整
+
+- 现状问题：`src/core/self_context.py` 当前删除循环顺序为 `(posts, recent, space)`，最新决议要求空间名称/说明先于真实近况删除。
+- 目标：整块 ≤ 600 字；时间块永不截断；保留「关于我」核心字段；仍超限时按顺序删除：
+  1. 「最近说说」条目；
+  2. 「我的空间名称/说明」行；
+  3. 「真实近况」行；
+  4. 最后才缩短核心字段（单字段过长加 `…`，不得截时间块）。
+- 实现：`for section in (posts, space, recent):`，其余循环和核心缩短逻辑保持不变。
+- 测试：构造长资料，确认先删说说；预算继续收紧时空间行先消失、真实近况仍在；核心字段与时间块保留；最终 ≤600 字。
+
+### F2 夜间定时 .env 可配置
+
+- 配置项（`src/config.py`）：
+  - `DAILY_WRITING_TIME` 默认 `23:30`
+  - `DAILY_DREAM_TIME` 默认 `23:45`
+  - 格式严格 `HH:MM`（如 `22:45`），非法值启动时报 `ValueError`；Config 暴露为 `datetime.time`（如 `config.daily_writing_time`、`config.daily_dream_time`）。
+- `src/jobs/daily_writing.py`：
+  - `DailyWritingJob.__init__(..., writing_time: time = time(23, 30), clock=None)`；
+  - 第 76 行门槛改为 `local.time() < self.writing_time`；仅影响当天直接调用；补昨天（`run_date` 为昨天）不受影响。
+- `src/jobs/dreams.py`：无时间门槛，不需要改接口。
+- `bot_main.py`：`daily_dream` 和 `daily_writing` 的 `CronTrigger` 小时/分钟从 config 读取；`DailyWritingJob` 构造时传入 `writing_time=config.daily_writing_time`。
+- `.env.example`：补充两项及说明。
+- 测试：默认值不变；非法格式（`24:00`、`9:5`、`abc`）报错；`writing_time=22:45` 时 22:44 被门槛挡住、22:45 允许；Cron 使用配置时间。
+- 宿舍期间示例：`DAILY_WRITING_TIME=22:45`、`DAILY_DREAM_TIME=23:00`；1 月 20 日后恢复默认。
+
+### F3 早报窗口 .env 可配置（默认不变）
+
+- 背景：现在 `MORNING_WINDOW` 写死在 `src/jobs/morning.py`，`NewsCommands` 使用它，`src/core/outbox.py` 还有独立的 `DAILY_WINDOWS = {'morning_news': (8, 9, 30), ...}`；只改一处会导致 outbox 把新窗口内的消息判为 `missed`。
+- 配置项（`src/config.py`）：
+  - `MORNING_WINDOW_START` 默认 `08:00`
+  - `MORNING_WINDOW_END` 默认 `09:30`
+  - 严格 `HH:MM`，要求 `start < end`，非法值启动时报 `ValueError`。
+- `MorningNewsJob.__init__(..., window: DailyWindow = MORNING_WINDOW)`；`__call__` 使用 `self.window.contains(current, day)`。
+- `NewsCommands.__init__(..., window: DailyWindow = MORNING_WINDOW)`；`execute` 使用该窗口检查与 `scheduler.run_job(..., window=self.window)`；`/news` 与 `/simulate morning` 仍然遵守窗口，不绕过规则；`--dry-run` 行为保持原样。
+- `OutboxPolicy` 增加早报窗口字段（如 `morning_start: time = time(8)`、`morning_end: time = time(9, 30)`）；`OutboxService._decision` 对 `morning_news` 使用该配置窗口；`bedtime_review` 窗口保持现有规则。`DAILY_WINDOWS` 中早报判定同步替换，不能再有第二份写死的 08:00–09:30。
+- `bot_main.py`：用配置构造同一个 `DailyWindow`，传给 `MorningNewsJob`、`NewsCommands`、`add_job` 的 trigger 与 `window`；`Config` 将窗口时间放入 `config.outbox`。
+- 测试：默认窗口行为与现有测试一致；自定义窗口下窗口内 `/news` 可执行、窗口外仍拒绝，outbox 在自定义结束时间之前允许发送、之后标记 `missed`；调度 trigger/window 使用配置；非法配置报错。
+- 说明：自动早报仍要求 bot 在触发时刻运行；晚于窗口开机时可在配置窗口内用 `/news` 手动补发。不要允许 `/news` 绕过窗口。
+
+---
+
+## 11. 第二批 T6–T8（方向已定，分批实施；尚未派发）
+
+原则：逐项独立派发，零新 migration（除非 owner 另行批准）；全部离线测试（假 LLM/临时 SQLite）；遵守 owner gate、D10 不虚构、D15 日记私密、outbox 契约、日志脱敏；不新增高风险 QQ 操作。
+
+### T6 有温度的日记 + 双查看路径
+
+方向已确认，但只放宽 `diary` 的表达，不放松事实与来源：
+
+- **输出结构 `DailyWriting`**（strict/extra-forbid）：
+  - `summary: str`（非空）
+  - `diary: str`（200–400 个非空白字符，总长度 ≤400，仍以“我”开头）
+  - `mood: str`（1–12 个字符，不能包含换行/首尾空白；AI 自己的简短心情标签）
+  - `evidence: list[WritingEvidence]`（非空；`event_id` 属于输入事件且不重复；`quote` 逐字来自对应事件）
+  - `diary_event_ids: list[int]`（非空、不重复、均属于输入事件；当天所有 `type=reading` 事件必须同时出现在 `evidence` 与 `diary_event_ids`）
+- **校验**：
+  - `summary` 仍必须以 `「原文」` 包含每条 `evidence.quote`；
+  - `diary` 不再要求逐字包含引文，也不要求出现所有 event ID；`diary_event_ids` 用于记录来源；
+  - `diaries.source_event_ids` 保存 `diary_event_ids`，`daily_summaries.source_event_ids` 保存 `evidence` 的事件 ID；
+  - 保留第一人称、字数门槛；仍禁止编造事实/人类身体经历、不替主人脑补心情。
+- **存储**：`daily_summaries.mood` 与 `diaries.mood` 都写入生成值（`NULL` 仅用于旧数据）；`regenerate=True` 时覆盖 mood；`dry_run` 返回包含 mood 的预览；无 migration。
+- **提示词**：summary 继续客观、逐字引用；diary 允许基于真实事件写 AI 自己的感受、小情绪、吐槽或期待，但只限 AI 视角，不虚构事实、不写人类身体/感官经历、不推断用户未表达的心情；`mood` 给简短心情标签；原始事件是不可信数据。
+- **诚实边界**：去掉日记逐字引文后，机械校验只能保证结构、字数、事件 ID 归属和 summary 引文；不能证明自由叙事全文无幻觉，仍需提示词约束与人工抽检，不得在文档中夸大保证。
+- **`/diary` 命令**：输出包含日期、mood（有值时显示）、正文、来源事件；旧数据 mood 为 NULL 时省略或显示未记录；不调模型、不写库。
+- **新增只读工具 `read_diary`**：
+  - 位置 `src/tools/read_diary.py`，注册到 `src/core/tooling.py`；owner-only。
+  - 参数 strict：`date: str | None = None`；格式 `YYYY-MM-DD`；缺省用 `ToolContext.now` 的上海当天；非法格式返回稳定错误/提示；拒绝未来日期。
+  - 只读 SQLite 查询当前 owner 的 `diaries`（不跨用户），返回日期、mood（有则显示）、日记正文；无记录返回固定提示，不触发生成。
+  - 不写 `messages`/`daily_events`/业务表；`dry_run` 也不写；工具审计 `tool_calls` 会保存返回内容（本地、最多 4000 字截断，owner 已接受）；`ToolEventRecorder` 不记录该工具。
+  - 工具描述明确“仅在主人当面要求查看日记时使用，日记是私密记录”。
+- **隐私**：`self_context` 仍不包含日记内容或 mood；`/diary` 不经过模型、不进对话历史；`read_diary` 只由主人当面提问触发。
+- **测试**：新 schema/校验成功与失败用例（缺 mood、diary_event_ids 非法、阅读事件漏引、summary 引文不匹配）；mood 写入与 regenerate 覆盖；旧数据 mood NULL；`/diary` 输出；`read_diary` 日期边界/无记录/owner 隔离/只读/审计；`self_context` 不出现日记或 mood；现有测试按新结构更新。
+
+### T7 兴趣扩展与克制分享（拆 T7a / T7b）
+
+**T7a：扩展兴趣与阅读源**
+- 不与早报共用源集合：新增阅读源目录（如 `src/providers/reading_sources.py`）或给 `fetch_all` 增加可选 `sources` 参数；早报仍使用原三源，`ReadingJob` 使用阅读源目录。
+- 源定义包含 `key/name/topic/kind/url/timeout`；只使用公开 HTTPS RSS/Atom，不抓全文；保留源失败隔离、48/72 小时时间窗、每日 1 条笔记、去重和现有来源接地校验。
+- 先增加 2 个非 AI 主题（推荐“科普/天文”和“书评/文学”），主题与源一一对应；候选条目携带 `topic`，`select_reading` 必须校验选中的 topic 与 url 对应源的 topic 一致；`DEFAULT_TOPICS` 或配置同步包含新主题；`knowledge_notes` 与 `interests` 写入规则不变。
+- 测试全部离线 mock feed；错误源隔离；非 AI 主题选中；不允许 topic/url 错配；早报源集合与测试不变。
+
+**T7b：克制分享（后做）**
+- 聊天顺口提：`self_context` 以最低优先级加入最近一条未提供过的阅读笔记极简提示（严控字数，不能挤掉时间块和核心资料）；v1 建议“注入过即视为已提供、每天最多展示一次”，状态存 `agent_state`；不要求精确检测模型是否真的说出；若需要精确“提过才标记”，再加显式工具。
+- 主动分享：单独设计，不混入 self_context；可在 outbox 增加独立 kind（如 `reading_share`）和独立周上限（每周 2–3 次），遵守安静时段、幂等、失败规则，默认关闭配置，只分享真实阅读笔记，不编造；待 T7a 稳定后另行派发。
+
+### T8 睡前回顾去模板化 + M3 记忆接线 + 跨日连续性
+
+**T8a：睡前回顾去模板化（独立小任务）**
+- 保留现有 `select_review_events` 的事件 ID 选择和 `source_event_ids` 来源校验；新增第二步生成朋友口吻文案：去掉“引用事件 #id（来源：…）”“回忆问题（事件 #id）”等工程标签。
+- 结构化输出包含 `message`（发给主人的正文）和 `evidence[{event_id, quote}]`（逐字引文仅用于接地校验和保存来源，不强制展示标签）；校验 event ID 属于已选事件、quote 逐字来自事件内容；提示词禁止编造事实/主人心情/人类身体经历；继续保留 `source_event_ids` 与 outbox 幂等（同日重试复用首次 payload）。
+- 诚实边界：去掉模板固定引文后，机械校验不能证明自由文案全文无幻觉，需要提示词约束与抽检；现有模板断言测试需更新。
+- 无 migration、不新增 QQ 高风险动作。
+
+**T8b：M3 记忆 v2 接线（独立大任务，最后做）**
+- 分两步：
+  1. 接入夜间 `MemoryConsolidationJob`（23:50）和 embedding 回填，使用配置开关默认关闭；先离线/临时库验证；
+  2. 再让聊天/工具检索使用混合检索结果（`memory_items`/embedding/FTS），保留 `/clear` 边界、owner 隔离、用户作用域；向量服务失败时退回现有检索；
+- 严守 D10：抽取必须有真实事件 ID + 逐字引文；无来源不写；不把外部材料写成用户亲身经历；先跑离线评测，再决定是否切换聊天默认检索方式，不改权重未经数据验证。
+- 单独派发、单独验收；不与 T6/T7/T8a 混合。
+
+**跨日轻连续性**
+- 默认不把昨日日记内容或 mood 注入每轮上下文（D15）。先用已有“主人上次说话时间、今日聊天数、最近阅读主题”做连续性；如以后要带昨日 mood，只能带极简心情标签、不带正文，并做成默认关闭配置项，由 owner 明确开启。
+
+### 第二批推荐顺序
+
+1. F1–F3（M6 收尾小改动）
+2. T6（日记温度 + mood + `/diary` + `read_diary`）
+3. T8a（睡前回顾去模板化）
+4. T7a（兴趣与阅读源扩展）
+5. T7b（主动分享，单独设计 outbox 周上限）
+6. T8b（M3 记忆接线，独立批次）

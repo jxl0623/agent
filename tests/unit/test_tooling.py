@@ -32,7 +32,7 @@ def dependencies(path):
 def test_registry_fixed_order_owner_and_strict_schema(db_path):
     registry = build_tool_registry(db_path, **dependencies(db_path))
     names = [s["function"]["name"] for s in registry.schemas_for_model(is_owner=True)]
-    assert names == ["memo_create", "reminder_create", "search_memory", "search_knowledge", "summarize_url", "get_news"]
+    assert names == ["memo_create", "reminder_create", "search_memory", "search_knowledge", "summarize_url", "get_news", "read_diary"]
     assert registry.schemas_for_model(is_owner=False) == []
     for name in names:
         spec = registry.get(name)

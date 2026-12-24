@@ -31,12 +31,12 @@ class DailyWritingJob:
             'WHERE u.qq=? AND s.date=?', (self.owner_id, day.isoformat()),
         ).fetchone()
         diary = con.execute(
-            'SELECT d.content,d.source_event_ids FROM diaries d JOIN users u ON u.id=d.user_id '
+            'SELECT d.content,d.source_event_ids,d.mood FROM diaries d JOIN users u ON u.id=d.user_id '
             'WHERE u.qq=? AND d.date=?', (self.owner_id, day.isoformat()),
         ).fetchone()
         if summary is None or diary is None:
             return None
-        return {'summary': summary['summary'], 'diary': diary['content'],
+        return {'summary': summary['summary'], 'diary': diary['content'], 'mood': diary['mood'],
                 'summary_source_event_ids': json.loads(summary['source_event_ids']) if summary['source_event_ids'] is not None else None,
                 'diary_source_event_ids': json.loads(diary['source_event_ids']) if diary['source_event_ids'] is not None else None}
 
@@ -51,22 +51,23 @@ class DailyWritingJob:
 
     def _save(self, day: date, writing: DailyWriting, regenerate: bool):
         sources = json.dumps([item.event_id for item in writing.evidence])
+        diary_sources = json.dumps(writing.diary_event_ids)
         with closing(connect(self.db_path)) as con, con:
             con.execute('BEGIN IMMEDIATE')
             uid = con.execute('SELECT id FROM users WHERE qq=?', (self.owner_id,)).fetchone()[0]
             summary_conflict = ('DO UPDATE SET summary=excluded.summary,source_event_ids=excluded.source_event_ids,'
-                                'mood=NULL,highlights=NULL') if regenerate else 'DO NOTHING'
+                                'mood=excluded.mood,highlights=NULL') if regenerate else 'DO NOTHING'
             diary_conflict = ('DO UPDATE SET content=excluded.content,source_event_ids=excluded.source_event_ids,'
-                              'mood=NULL') if regenerate else 'DO NOTHING'
+                              'mood=excluded.mood') if regenerate else 'DO NOTHING'
             con.execute(
-                'INSERT INTO daily_summaries(user_id,date,summary,source_event_ids) VALUES (?,?,?,?) '
+                'INSERT INTO daily_summaries(user_id,date,summary,source_event_ids,mood) VALUES (?,?,?,?,?) '
                 'ON CONFLICT(user_id,date) ' + summary_conflict,
-                (uid, day.isoformat(), writing.summary, sources),
+                (uid, day.isoformat(), writing.summary, sources, writing.mood),
             )
             con.execute(
-                'INSERT INTO diaries(user_id,date,content,source_event_ids) VALUES (?,?,?,?) '
+                'INSERT INTO diaries(user_id,date,content,source_event_ids,mood) VALUES (?,?,?,?,?) '
                 'ON CONFLICT(user_id,date) ' + diary_conflict,
-                (uid, day.isoformat(), writing.diary, sources),
+                (uid, day.isoformat(), writing.diary, diary_sources, writing.mood),
             )
             return self._existing(con, day)
 
@@ -88,6 +89,6 @@ class DailyWritingJob:
         writing = await write_daily_artifacts(events, self.llm)
         if dry_run:
             sources = [item.event_id for item in writing.evidence]
-            return {'summary': writing.summary, 'diary': writing.diary,
-                    'summary_source_event_ids': sources, 'diary_source_event_ids': sources}
+            return {'summary': writing.summary, 'diary': writing.diary, 'mood': writing.mood,
+                    'summary_source_event_ids': sources, 'diary_source_event_ids': writing.diary_event_ids}
         return await asyncio.to_thread(self._save, day, writing, regenerate)

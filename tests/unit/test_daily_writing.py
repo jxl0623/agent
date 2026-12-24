@@ -30,6 +30,7 @@ DIARY = (
 
 def writing(**changes):
     return {'summary': f'当天记录原文：「{QUOTE}」。', 'diary': DIARY,
+            'mood': '认真期待', 'diary_event_ids': [1],
             'evidence': [{'event_id': 1, 'quote': QUOTE}], **changes}
 
 
@@ -98,7 +99,7 @@ def test_before_night_skips_without_model_call(tmp_path):
     {'diary': '我' * 199}, {'diary': '我' * 401},
     {'diary': ' ' * 210 + '我'}, {'diary': DIARY.replace('我是', '它是', 1)},
     {'summary': '  '}, {'summary': '没有引用的摘要'},
-    {'diary': DIARY.replace(QUOTE, '未引用原始记录')},
+    {'diary_event_ids': [9999]},
     {'evidence': []}, {'evidence': [{'event_id': 9999, 'quote': QUOTE}]},
     {'evidence': [{'event_id': 4, 'quote': QUOTE}]},
     {'evidence': [{'event_id': True, 'quote': QUOTE}]},
@@ -106,7 +107,7 @@ def test_before_night_skips_without_model_call(tmp_path):
     {'evidence': [{'event_id': 1, 'quote': '未记录的经历'}]},
     {'evidence': [{'event_id': 1, 'quote': QUOTE}] * 2},
     {'evidence': [{'event_id': 1, 'quote': ' '}]},
-    {'mood': '擅自推断情绪'},
+    {'mood': '长' * 13},
 ])
 def test_invalid_writing_fails_after_one_repair_without_partial_rows(tmp_path, changes):
     async def run():
@@ -315,7 +316,7 @@ def test_different_shanghai_days_use_separate_sources_and_rows(tmp_path):
     async def run():
         next_quote = '第二天本地验收记录。'
         second = writing(summary=f'第二天原文「{next_quote}」', diary=DIARY.replace(QUOTE, next_quote),
-                         evidence=[{'event_id': 5, 'quote': next_quote}])
+                         evidence=[{'event_id': 5, 'quote': next_quote}], diary_event_ids=[5])
         async with review_stack(tmp_path, responses=[writing(), second]) as (review, box, requests, received, state, ids):
             job = DailyWritingJob(box.db_path, 'owner', review.llm)
             assert await invoke(job)
@@ -373,4 +374,16 @@ def test_all_jobs_share_one_delivery_worker(tmp_path, bot_module):
                 assert not requests and not received
             finally:
                 await bot_module.scheduler_service.shutdown()
+    asyncio.run(run())
+
+
+def test_diary_without_verbatim_quotes_is_accepted_by_real_provider(tmp_path):
+    body = DIARY.replace(f'「{QUOTE}」', '今天保存的记录')
+    assert '「' not in body and QUOTE not in body
+    async def run():
+        async with review_stack(tmp_path, responses=[writing(diary=body)]) as (review, box, requests, received, state, ids):
+            result = await invoke(DailyWritingJob(box.db_path, 'owner', review.llm))
+            assert result['diary'] == body and result['mood'] == '认真期待'
+            assert result['diary_source_event_ids'] == [1]
+            assert len(requests) == 1 and not received
     asyncio.run(run())
