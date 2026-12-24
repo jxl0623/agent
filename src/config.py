@@ -71,6 +71,12 @@ class Config:
         self.morning_end = _time_setting('MORNING_WINDOW_END', '09:30')
         if self.morning_start < time(8):
             raise ValueError('MORNING_WINDOW_START must be at or after 08:00')
+        self.reading_share_enabled = TypeAdapter(bool).validate_python(os.getenv('READING_SHARE_ENABLED', 'false'))
+        cap = os.getenv('READING_SHARE_WEEKLY_CAP', '2')
+        if isinstance(cap, bool) or not isinstance(cap, (str, int)):
+            raise ValueError('READING_SHARE_WEEKLY_CAP must be an integer between 0 and 7')
+        self.reading_share_weekly_cap = int(cap)
+        self.reading_share_time = _time_setting('READING_SHARE_TIME', '20:00')
         self.outbox = OutboxPolicy(
             social_daily_cap=int(os.getenv('PROACTIVE_DAILY_CAP', '3')),
             reminder_daily_cap=int(os.getenv('REMINDER_DAILY_CAP', '20')),
@@ -79,6 +85,7 @@ class Config:
             ),
             reminder_grace_minutes=int(os.getenv('REMINDER_GRACE_MINUTES', '30')),
             morning_start=self.morning_start, morning_end=self.morning_end,
+            reading_share_weekly_cap=self.reading_share_weekly_cap,
         )
 
         self.reading_enabled = TypeAdapter(bool).validate_python(os.getenv('READING_ENABLED', 'true'))

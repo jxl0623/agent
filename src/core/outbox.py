@@ -12,7 +12,7 @@ from src.core.metrics import SHANGHAI, MetricsStore, day_window, utc_text
 from src.storage.db import connect
 
 
-SOCIAL_KINDS = frozenset({'morning_news', 'bedtime_review', 'share', 'proactive_chat'})
+SOCIAL_KINDS = frozenset({'morning_news', 'bedtime_review', 'share', 'proactive_chat', 'reading_share'})
 DAILY_WINDOWS = {'bedtime_review': (22, 23, 30)}
 MAX_ATTEMPTS = 3
 STALE_SENDING_SECONDS = 300
@@ -26,8 +26,11 @@ class OutboxPolicy:
     reminder_grace_minutes: int = 30
     morning_start: time = time(8)
     morning_end: time = time(9, 30)
+    reading_share_weekly_cap: int = 2
 
     def __post_init__(self):
+        if type(self.reading_share_weekly_cap) is not int or not 0 <= self.reading_share_weekly_cap <= 7:
+            raise ValueError('reading_share_weekly_cap must be an integer between 0 and 7')
         if (not isinstance(self.morning_start, time) or not isinstance(self.morning_end, time)
                 or self.morning_start.tzinfo is not None or self.morning_end.tzinfo is not None
                 or self.morning_start >= self.morning_end):
@@ -38,6 +41,27 @@ class OutboxPolicy:
             raise ValueError('social_daily_cap must be between 0 and 4')
         if self.reminder_daily_cap < 0 or self.reminder_grace_minutes <= 0:
             raise ValueError('reminder cap must be nonnegative and grace must be positive')
+
+
+def _reading_share_sent_at(value):
+    try:
+        at = datetime.fromisoformat(value)
+        utc_text(at)
+        return at.astimezone(timezone.utc)
+    except (ValueError, TypeError):
+        return None
+
+
+def count_reading_shares(con: sqlite3.Connection, user_id: int, now: datetime) -> int:
+    utc_text(now)
+    now = now.astimezone(timezone.utc)
+    cutoff = now - timedelta(days=7)
+    rows = con.execute(
+        "SELECT sent_at FROM outbox WHERE user_id=? AND kind='reading_share' AND status='sent'",
+        (user_id,),
+    )
+    return sum(at is not None and cutoff < at <= now
+               for at in (_reading_share_sent_at(row[0]) for row in rows))
 
 
 def reminder_key(reminder_id: str, due_at: datetime) -> str:
@@ -176,11 +200,16 @@ class OutboxService:
             return 'missed'
         if kind in SOCIAL_KINDS and local_now.hour < 8:
             return 'skipped'
+        if kind == 'reading_share' and (self.policy.reading_share_weekly_cap == 0
+                or count_reading_shares(con, row['user_id'], now) >= self.policy.reading_share_weekly_cap):
+            return 'skipped'
         _, lower, upper = day_window(now)
         sent = con.execute(
             "SELECT kind,sent_at FROM outbox WHERE user_id=? AND status='sent'",
             (row['user_id'],),
         ).fetchall()
+        sent = [item for item in sent if item['kind'] != 'reading_share'
+                or ((at := _reading_share_sent_at(item['sent_at'])) is not None and at <= now)]
         kinds = {'reminder'} if kind == 'reminder' else SOCIAL_KINDS
         relevant = [item for item in sent if item['kind'] in kinds]
         today = sum(lower <= utc_text(datetime.fromisoformat(item['sent_at'])) < upper for item in relevant)

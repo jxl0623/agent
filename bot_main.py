@@ -39,6 +39,7 @@ from src.jobs.morning import MorningNewsJob
 from src.jobs.bedtime import BEDTIME_WINDOW, BedtimeReviewJob
 from src.jobs.daily_writing import DailyWritingJob
 from src.jobs.reading import ReadingJob
+from src.jobs.reading_share import ReadingShareJob
 from src.jobs.dreams import DreamJob
 from src.jobs.backup import DailyBackupJob
 from src.core.dream_commands import DreamCommands, is_dream_command
@@ -62,6 +63,7 @@ morning_job = None
 bedtime_job = None
 daily_writing_job = None
 reading_job = None
+reading_share_job = None
 dream_job = None
 backup_job = None
 dream_commands = None
@@ -109,7 +111,14 @@ async def on_startup():
 
         scheduler_service.add_job('bedtime_review', BEDTIME_WINDOW.trigger(), scheduled_bedtime,
                                   window=BEDTIME_WINDOW)
-    if morning_job is not None or bedtime_job is not None:
+    if config.reading_share_enabled and reading_share_job is not None:
+        scheduler_service.add_job(
+            'reading_share', CronTrigger(hour=config.reading_share_time.hour,
+                                         minute=config.reading_share_time.minute, timezone=SHANGHAI),
+            reading_share_job,
+        )
+    if (morning_job is not None or bedtime_job is not None
+            or (config.reading_share_enabled and reading_share_job is not None)):
         scheduler_service.scheduler.add_job(outbox_service.flush, 'interval', seconds=30, id='outbox_flush')
     if reading_job is not None and reading_job.enabled:
         scheduler_service.add_job('daily_reading', CronTrigger(hour=21, minute=0, timezone=SHANGHAI), reading_job)
@@ -264,10 +273,11 @@ def scheduled_status() -> str:
     bedtime = scheduler_service.scheduler.get_job('bedtime_review')
     writing = scheduler_service.scheduler.get_job('daily_writing')
     reading = scheduler_service.scheduler.get_job('daily_reading')
+    reading_share = scheduler_service.scheduler.get_job('reading_share')
     dream = scheduler_service.scheduler.get_job('daily_dream')
     backup = scheduler_service.scheduler.get_job('daily_backup')
     worker = scheduler_service.scheduler.get_job('outbox_flush')
-    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading or dream or backup else '未启用'}",
+    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading or reading_share or dream or backup else '未启用'}",
              f"outbox：{'已启用' if worker else '未启用'}"]
     if morning is not None and morning.next_run_time is not None:
         lines.append('下次早报：' + morning.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
@@ -277,6 +287,9 @@ def scheduled_status() -> str:
                      + '（Asia/Shanghai）')
     if reading is not None and reading.next_run_time is not None:
         lines.append('下次阅读：' + reading.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
+                     + '（Asia/Shanghai）')
+    if reading_share is not None and reading_share.next_run_time is not None:
+        lines.append('下次阅读分享：' + reading_share.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
                      + '（Asia/Shanghai）')
     if writing is not None and writing.next_run_time is not None:
         lines.append('下次日记/日总结：' + writing.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
@@ -321,6 +334,9 @@ if __name__ == "__main__":
     morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service, window=morning_window)
     bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
     reading_job = ReadingJob(DEFAULT_DB, config.owner_qq, json_llm, enabled=config.reading_enabled)
+    reading_share_job = ReadingShareJob(
+        DEFAULT_DB, config.owner_qq, json_llm, outbox_service, enabled=config.reading_share_enabled,
+    )
     daily_writing_job = DailyWritingJob(DEFAULT_DB, config.owner_qq, json_llm, writing_time=config.daily_writing_time)
     dream_job = DreamJob(DEFAULT_DB, config.owner_qq, json_llm)
     backup_job = DailyBackupJob(DEFAULT_DB)
