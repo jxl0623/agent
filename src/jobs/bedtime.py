@@ -7,7 +7,7 @@ from pathlib import Path
 from src.core.events import EventStore
 from src.core.metrics import SHANGHAI, utc_text
 from src.core.outbox import OutboxService
-from src.core.review import select_review_events
+from src.core.review import compose_review_message, select_review_events
 from src.core.scheduler import DailyWindow
 from src.providers.llm import JsonLLMProvider
 from src.storage.db import connect
@@ -55,16 +55,8 @@ class BedtimeReviewJob:
         if len(events) < 2:
             return ''
         selection = await select_review_events(events, self.llm)
-        by_id = {event['id']: event for event in events}
-        blocks = [f'{day} 的睡前回顾：']
-        for event_id in selection.highlight_event_ids:
-            event = by_id[event_id]
-            quote = '\n'.join('> ' + line for line in event['content'].splitlines())
-            blocks.append(f"引用事件 #{event_id}（来源：{event['source_type']}）：\n{quote}")
-        for event_id in selection.question_event_ids:
-            blocks.append(f'回忆问题（事件 #{event_id}）：关于这条记录，你有什么想记下来的感受或收获？')
-        blocks.append('今晚的心情也可以告诉我，不想回复也没关系。')
-        text = '\n\n'.join(blocks)
+        review = await compose_review_message(events, selection, self.llm)
+        text = review.message
         if dry_run:
             return text
         payload = {'text': text, 'source_event_ids': selection.highlight_event_ids}

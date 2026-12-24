@@ -48,9 +48,20 @@ async def review_stack(tmp_path, *, count=3, responses=(), send_statuses=()):
         requests.append(await request.json())
         if state['status'] != 200:
             return web.json_response({'error': {'message': 'local protocol failure'}}, status=state['status'])
-        result = responses[min(len(requests) - 1, len(responses) - 1)] if responses else {
-            'highlight_event_ids': event_ids[:3], 'question_event_ids': event_ids[:2],
-        }
+        result = responses[min(len(requests) - 1, len(responses) - 1)] if responses else None
+        if result is None:
+            if '选择睡前回顾事件' in requests[-1]['messages'][0]['content']:
+                result = {'highlight_event_ids': event_ids[:3], 'question_event_ids': event_ids[:2]}
+            else:
+                context, _ = json.JSONDecoder().raw_decode(
+                    requests[-1]['messages'][1]['content'].split('\n选中记录：', 1)[1])
+                result = {
+                    'message': '今晚记录里提到了' + '；'.join(e['content'] for e in context['events'])
+                        + '。这几条里，你还想聊哪一点？'
+                        + ('还有什么想留到明天再说说吗？' if len(context['question_event_ids']) == 2 else '')
+                        + '愿意的话可以说说心情，不想回也没关系。',
+                    'evidence': [{'event_id': e['id'], 'quote': e['content']} for e in context['events']],
+                }
         if state['after_model'] is not None:
             state['after_model']()
         raw = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
@@ -96,16 +107,18 @@ def test_review_quotes_real_owner_events_and_sends_once_across_restart(tmp_path)
             restarted = SchedulerService(box.db_path, clock=lambda: NOW)
             assert not await restarted.run_job('bedtime_review', job, NOW.date(), now=NOW, window=BEDTIME_WINDOW)
             assert await job(now=NOW)
-            assert len(requests) == len(received) == 1
+            assert len(requests) == 2 and len(received) == 1
             text = received[0]['text']
             assert received[0]['user_id'] == 'owner'
-            assert '2026-11-28' in text
-            assert text.count('引用事件 #') == 3
+            assert text.startswith('今晚记录里提到了')
+            assert all(label not in text for label in ('引用事件', '事件 #', '回忆问题（事件', '（来源：'))
             assert text.count('？') == 2
             assert '心情' in text
             assert '另一个用户' not in text and '验收回复' not in text
             payload = json.loads(rows(box.db_path, 'outbox')[0]['payload'])
+            assert payload['text'] == text
             assert payload['source_event_ids'] == ids
+            assert len(rows(box.db_path, 'outbox')) == 1
             assert rows(box.db_path, 'outbox')[0]['status'] == 'sent'
             assert rows(box.db_path, 'daily_metrics')[0]['proactive_sent'] == 1
             prompt = requests[0]['messages'][1]['content']
@@ -143,8 +156,8 @@ def test_direct_dry_run_is_read_only_and_never_sends(tmp_path, when):
             with closing(connect(box.db_path)) as con:
                 before = list(con.iterdump())
             text = await job(now=when, dry_run=True)
-            assert '睡前回顾' in text and text.count('引用事件 #') == 3
-            assert len(requests) == 1 and not received
+            assert text.startswith('今晚记录里提到了') and '引用事件' not in text
+            assert len(requests) == 2 and not received
             with closing(connect(box.db_path)) as con:
                 assert list(con.iterdump()) == before
     asyncio.run(run())
@@ -192,10 +205,11 @@ def test_invalid_model_selection_repairs_once_then_fails_without_sending(tmp_pat
 def test_valid_repair_uses_sources_and_emits_one_question(tmp_path):
     async def run():
         valid = {'highlight_event_ids': [1, 2], 'question_event_ids': [2]}
-        async with review_stack(tmp_path, responses=['not json', valid]) as (job, box, requests, received, state, ids):
+        async with review_stack(tmp_path, responses=['not json', valid, None]) as (job, box, requests, received, state, ids):
             text = await job(now=NOW)
-            assert len(requests) == 2 and len(received) == 1
-            assert text.count('引用事件 #') == 2 and text.count('？') == 1
+            assert len(requests) == 3 and len(received) == 1
+            assert text == received[0]['text'] and '引用事件' not in text
+            assert text.count('？') == 1
     asyncio.run(run())
 
 
@@ -222,7 +236,7 @@ def test_delivery_retry_reuses_first_review_even_after_new_events(tmp_path):
                 MemoryStore(con).record_event('owner', 'memo', '生成后的新事件', NOW.astimezone(timezone.utc), 'memo', 50)
             restarted = BedtimeReviewJob(box.db_path, 'owner', job.llm, box)
             await restarted(now=NOW + timedelta(seconds=30))
-            assert len(requests) == 1 and len(received) == 2
+            assert len(requests) == 2 and len(received) == 2
             assert received[0] == received[1]
             assert rows(box.db_path, 'outbox')[0]['attempts'] == 2
     asyncio.run(run())
@@ -235,7 +249,7 @@ def test_generation_crosses_window_end_and_is_not_delivered(tmp_path):
             job.clock = lambda: clock[0]
             state['after_model'] = lambda: clock.__setitem__(0, NOW.replace(hour=23, minute=31))
             assert await job()
-            assert len(requests) == 1 and not received
+            assert len(requests) == 2 and not received
             assert rows(box.db_path, 'outbox')[0]['status'] == 'missed'
     asyncio.run(run())
 
@@ -283,7 +297,7 @@ def test_each_shanghai_day_uses_its_own_events_and_daily_outbox_key(tmp_path):
                                         (tomorrow - timedelta(hours=1)).astimezone(timezone.utc), 'memo', index)
                 ids[:] = [row['id'] for row in con.execute("SELECT id FROM daily_events WHERE date='2026-11-29'")]
             assert await job(now=tomorrow)
-            assert len(requests) == len(received) == 2
+            assert len(requests) == 4 and len(received) == 2
             assert '第二天验收备忘' not in received[0]['text']
             assert '本地协议验收记录' not in received[1]['text']
             assert [row['idem_key'] for row in rows(box.db_path, 'outbox')] == ['2026-11-28', '2026-11-29']
@@ -294,15 +308,18 @@ def test_news_evidence_is_quoted_as_source_not_rewritten_as_user_experience(tmp_
     async def run():
         async with review_stack(tmp_path, count=0, responses=[{
             'highlight_event_ids': [2, 3], 'question_event_ids': [2],
-        }]) as (job, box, requests, received, state, ids):
+        }, None]) as (job, box, requests, received, state, ids):
             with closing(connect(box.db_path)) as con:
                 memory = MemoryStore(con)
                 memory.record_event('owner', 'news', '测试新闻标题\n测试新闻摘要。', NOW.astimezone(timezone.utc), 'news', 10)
                 memory.record_event('owner', 'knowledge', '本地知识验收材料。', NOW.astimezone(timezone.utc), 'message', 11)
             text = await job(now=NOW)
-            assert '来源：news' in text
-            assert '> 测试新闻标题\n> 测试新闻摘要。' in text
-            assert '> 本地知识验收材料。' in text
+            assert '（来源：' not in text
+            assert '测试新闻标题\n测试新闻摘要。' in text
+            assert '本地知识验收材料。' in text
+            prompt = requests[1]['messages'][1]['content']
+            assert '"source_type": "news"' in prompt
+            assert '新闻和阅读是外部材料，不是用户或 AI 的亲身经历' in prompt
             assert '亲身经历' not in text
     asyncio.run(run())
 
@@ -316,7 +333,7 @@ def test_model_error_can_be_retried_through_failed_job_run(tmp_path):
                 await scheduler.run_job('bedtime_review', job, NOW.date(), now=NOW, window=BEDTIME_WINDOW)
             state['status'] = 200
             assert await scheduler.run_job('bedtime_review', job, NOW.date(), now=NOW, window=BEDTIME_WINDOW)
-            assert len(requests) == 2 and len(received) == 1
+            assert len(requests) == 3 and len(received) == 1
             assert rows(box.db_path, 'job_runs')[0]['status'] == 'success'
     asyncio.run(run())
 
@@ -328,7 +345,7 @@ def test_exhausted_delivery_retries_do_not_regenerate_or_send_again(tmp_path):
                 with pytest.raises(aiohttp.ClientResponseError):
                     await job(now=NOW + timedelta(seconds=30 * index))
             assert await job(now=NOW + timedelta(minutes=2))
-            assert len(requests) == 1 and len(received) == 3
+            assert len(requests) == 2 and len(received) == 3
             assert rows(box.db_path, 'outbox')[0]['status'] == 'failed'
             assert rows(box.db_path, 'outbox')[0]['attempts'] == 3
     asyncio.run(run())
@@ -362,4 +379,66 @@ def test_job_rejects_naive_clock_before_reading_or_generating(tmp_path):
             with pytest.raises(ValueError, match='timezone'):
                 await job(now=NOW.replace(tzinfo=None))
             assert not requests and not received
+    asyncio.run(run())
+
+
+GENERATED_MESSAGE = '今晚你提到阅读了测试材料，有没有哪一段让你想再聊聊？愿意的话可以说说心情，不想回也没关系。'
+GENERATED_REVIEW = {'message': GENERATED_MESSAGE, 'evidence': [
+    {'event_id': 1, 'quote': '今天阅读了测试材料。'},
+    {'event_id': 2, 'quote': '今天阅读了测试材料。'},
+]}
+
+
+def test_generated_message_is_sent_verbatim_and_cached_without_regeneration(tmp_path):
+    async def run():
+        selection = {'highlight_event_ids': [1, 2], 'question_event_ids': [2]}
+        async with review_stack(tmp_path, responses=[selection, GENERATED_REVIEW]) as stack:
+            job, box, requests, received, state, ids = stack
+            assert await job(now=NOW) == GENERATED_MESSAGE
+            assert await job(now=NOW) == GENERATED_MESSAGE
+            assert len(requests) == 2 and len(received) == 1
+            assert received[0]['text'] == GENERATED_MESSAGE
+            outbox = rows(box.db_path, 'outbox')
+            assert len(outbox) == 1 and outbox[0]['attempts'] == 1
+            assert json.loads(outbox[0]['payload']) == {
+                'text': GENERATED_MESSAGE, 'source_event_ids': [1, 2],
+            }
+    asyncio.run(run())
+
+
+def test_compose_repairs_then_sends_only_the_valid_message(tmp_path):
+    async def run():
+        selection = {'highlight_event_ids': [1, 2], 'question_event_ids': [2]}
+        invalid = {**GENERATED_REVIEW, 'message': GENERATED_MESSAGE + '引用事件 #1'}
+        async with review_stack(tmp_path, responses=[selection, invalid, GENERATED_REVIEW]) as stack:
+            job, box, requests, received, state, ids = stack
+            assert await job(now=NOW) == GENERATED_MESSAGE
+            assert len(requests) == 3 and len(received) == 1
+            assert received[0]['text'] == GENERATED_MESSAGE
+            assert len(rows(box.db_path, 'outbox')) == 1
+    asyncio.run(run())
+
+
+def test_compose_failure_records_failed_job_without_outbox_then_can_retry(tmp_path):
+    async def run():
+        selection = {'highlight_event_ids': [1, 2], 'question_event_ids': [2]}
+        invalid = {**GENERATED_REVIEW, 'evidence': []}
+        responses = [selection, invalid, invalid, selection, GENERATED_REVIEW]
+        async with review_stack(tmp_path, responses=responses) as stack:
+            job, box, requests, received, state, ids = stack
+            before = rows(box.db_path, 'daily_events')
+            scheduler = SchedulerService(box.db_path, clock=lambda: NOW)
+            with pytest.raises(StructuredOutputError):
+                await scheduler.run_job('bedtime_review', job, NOW.date(), now=NOW, window=BEDTIME_WINDOW)
+            assert len(requests) == 3 and not received
+            assert rows(box.db_path, 'outbox') == []
+            assert rows(box.db_path, 'daily_events') == before
+            receipt = rows(box.db_path, 'job_runs')[0]
+            assert receipt['status'] == 'failed' and receipt['error'] == 'StructuredOutputError'
+            assert await scheduler.run_job('bedtime_review', job, NOW.date(), now=NOW, window=BEDTIME_WINDOW)
+            assert len(requests) == 5 and len(received) == 1
+            assert received[0]['text'] == GENERATED_MESSAGE
+            assert len(rows(box.db_path, 'outbox')) == 1
+            receipts = rows(box.db_path, 'job_runs')
+            assert len(receipts) == 1 and receipts[0]['status'] == 'success'
     asyncio.run(run())

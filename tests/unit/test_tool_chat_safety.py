@@ -179,13 +179,20 @@ def test_tool_action_enters_same_shanghai_day_and_bedtime_review(db_path):
 
     async def json_call(task, prompt, schema_model, max_tokens, grounding=None):
         prompts.append(prompt)
-        result = schema_model(highlight_event_ids=[e["id"] for e in events], question_event_ids=[tool_event["id"]])
+        if schema_model.__name__ == 'ReviewSelection':
+            result = schema_model(highlight_event_ids=[e["id"] for e in events], question_event_ids=[tool_event["id"]])
+        else:
+            result = schema_model(
+                message='今晚你让我记录备忘：虚构回顾备忘。还有什么想补充的吗？不想回也没关系。',
+                evidence=[{'event_id': e['id'], 'quote': e['content']} for e in events],
+            )
         grounding(result)
         return result
 
     job = BedtimeReviewJob(db_path, USER, SimpleNamespace(json_call=json_call), OutboxService(db_path, no_send))
     review = asyncio.run(job(now=NOW, dry_run=True))
     assert tool_event["content"] in prompts[0]
-    assert f'引用事件 #{tool_event["id"]}（来源：tool_call）' in review
+    assert len(prompts) == 2 and tool_event['content'] in prompts[1]
+    assert '引用事件' not in review and '（来源：' not in review
     assert "记录备忘：虚构回顾备忘" in review
     assert count(db_path, "outbox") == 0
