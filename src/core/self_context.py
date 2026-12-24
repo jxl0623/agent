@@ -95,7 +95,7 @@ def build_self_context(db_path, user_id: str, now: datetime, *, max_chars: int =
         fields = [''.join(field) for field in core_fields]
         return '\n'.join([time_block] + core + fields + space + posts + recent + [FOOTER])
 
-    for section in (posts, recent, space):
+    for section in (posts, space, recent):
         while section and len(render()) > max_chars:
             section.pop()
     while len(render()) > max_chars:

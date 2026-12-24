@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 import json
 from pathlib import Path
 import sqlite3
@@ -13,7 +13,7 @@ from src.storage.db import connect
 
 
 SOCIAL_KINDS = frozenset({'morning_news', 'bedtime_review', 'share', 'proactive_chat'})
-DAILY_WINDOWS = {'morning_news': (8, 9, 30), 'bedtime_review': (22, 23, 30)}
+DAILY_WINDOWS = {'bedtime_review': (22, 23, 30)}
 MAX_ATTEMPTS = 3
 STALE_SENDING_SECONDS = 300
 
@@ -24,8 +24,16 @@ class OutboxPolicy:
     reminder_daily_cap: int = 20
     reminder_allow_quiet_hours: bool = True
     reminder_grace_minutes: int = 30
+    morning_start: time = time(8)
+    morning_end: time = time(9, 30)
 
     def __post_init__(self):
+        if (not isinstance(self.morning_start, time) or not isinstance(self.morning_end, time)
+                or self.morning_start.tzinfo is not None or self.morning_end.tzinfo is not None
+                or self.morning_start >= self.morning_end):
+            raise ValueError('morning window must use local times with start < end')
+        if self.morning_start < time(8):
+            raise ValueError('morning_start must be at or after 08:00')
         if not 0 <= self.social_daily_cap <= 4:
             raise ValueError('social_daily_cap must be between 0 and 4')
         if self.reminder_daily_cap < 0 or self.reminder_grace_minutes <= 0:
@@ -65,7 +73,7 @@ class OutboxService:
             raise ValueError('idem_key must not be empty')
         if not isinstance(payload, dict) or not isinstance(payload.get('text'), str) or not payload['text'].strip():
             raise ValueError('payload.text must be a nonempty string')
-        if kind in DAILY_WINDOWS and idem_key != due_at.astimezone(SHANGHAI).date().isoformat():
+        if kind in {'morning_news', 'bedtime_review'} and idem_key != due_at.astimezone(SHANGHAI).date().isoformat():
             raise ValueError('daily idem_key must be the Shanghai run_date')
         if kind == 'reminder':
             if payload.get('reminder_id') is None or idem_key != reminder_key(payload['reminder_id'], due_at):
@@ -152,10 +160,14 @@ class OutboxService:
         kind = row['kind']
         if kind in SOCIAL_KINDS and local_due.hour < 8:
             return 'skipped'
-        if kind in DAILY_WINDOWS:
-            start_hour, end_hour, end_minute = DAILY_WINDOWS[kind]
-            start = local_due.replace(hour=start_hour, minute=0, second=0, microsecond=0)
-            end = local_due.replace(hour=end_hour, minute=end_minute, second=0, microsecond=0)
+        if kind == 'morning_news' or kind in DAILY_WINDOWS:
+            if kind == 'morning_news':
+                start = datetime.combine(local_due.date(), self.policy.morning_start, SHANGHAI)
+                end = datetime.combine(local_due.date(), self.policy.morning_end, SHANGHAI)
+            else:
+                start_hour, end_hour, end_minute = DAILY_WINDOWS[kind]
+                start = local_due.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+                end = local_due.replace(hour=end_hour, minute=end_minute, second=0, microsecond=0)
             if local_now > end:
                 return 'missed'
             if local_now < start:

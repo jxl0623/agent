@@ -21,11 +21,12 @@ FALLBACK = '今天的 AI 早报暂时无法生成足够的可靠条目，本次�
 
 class MorningNewsJob:
     def __init__(self, db_path: Path | str, owner_id: str, llm: JsonLLMProvider,
-                 outbox: OutboxService, *, clock=None):
+                 outbox: OutboxService, *, window: DailyWindow = MORNING_WINDOW, clock=None):
         self.db_path = Path(db_path)
         self.owner_id = str(owner_id)
         self.llm = llm
         self.outbox = outbox
+        self.window = window
         self.clock = clock if clock is not None else lambda: datetime.now(timezone.utc)
 
     def _existing(self, run_date: str):
@@ -62,7 +63,7 @@ class MorningNewsJob:
         current = now if now is not None else self.clock()
         utc_text(current)
         day = current.astimezone(SHANGHAI).date()
-        if not dry_run and not MORNING_WINDOW.contains(current, day):
+        if not dry_run and not self.window.contains(current, day):
             return ''
         existing = None if dry_run else await asyncio.to_thread(self._existing, day.isoformat())
         if existing is not None:

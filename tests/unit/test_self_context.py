@@ -134,3 +134,27 @@ def test_budget_smaller_than_complete_time_is_rejected_without_writing(db):
     with pytest.raises(ValueError, match='complete time block'):
         build_self_context(db, 'owner', NOW, max_chars=10)
     assert db.read_bytes() == before
+
+
+def test_space_is_removed_before_activity_and_core_is_last(db):
+    profile = dict(nickname='名' * 100, signature='签' * 100, avatar_caption='图' * 150,
+                   online=True, synced_at=utc_text(NOW), qzone_name='空间', qzone_description='说明',
+                   qzone_posts=[dict(time=utc_text(NOW), content='说' * 300) for _ in range(2)])
+    with closing(connect(db)) as con, con:
+        con.execute("INSERT INTO agent_state(user_id,key,value,updated_at) VALUES (1,'self:profile',?,?)",
+                    (json.dumps(profile), utc_text(NOW)))
+    large = build_self_context(db, 'owner', NOW, max_chars=1000)
+    post_lines = [line for line in large.splitlines() if '最近说说' in line]
+    no_posts_budget = len(large) - sum(len(line) + 1 for line in post_lines)
+    no_posts = build_self_context(db, 'owner', NOW, max_chars=no_posts_budget)
+    assert '最近说说' not in no_posts and '我的空间：' in no_posts
+    assert '今天和主人聊天' in no_posts
+    no_space = build_self_context(db, 'owner', NOW, max_chars=no_posts_budget - 1)
+    assert '我的空间：' not in no_space and '今天和主人聊天' in no_space
+    time_block = large.split('关于我')[0]
+    for limit in (no_posts_budget, no_posts_budget - 1, 600, 410):
+        result = build_self_context(db, 'owner', NOW, max_chars=limit)
+        assert len(result) <= limit and result.startswith(time_block)
+        for label in ('昵称：', '个性签名：', '我的头像画面：', 'QQ 在线：'):
+            assert label in result
+    assert '…' in build_self_context(db, 'owner', NOW, max_chars=410)

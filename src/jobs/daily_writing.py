@@ -12,11 +12,16 @@ from src.storage.db import connect
 
 
 class DailyWritingJob:
-    def __init__(self, db_path: Path | str, owner_id: str, llm: JsonLLMProvider, *, clock=None):
+    def __init__(self, db_path: Path | str, owner_id: str, llm: JsonLLMProvider, *,
+                 writing_time: time = time(23, 30), clock=None):
         self.db_path = Path(db_path)
         self.owner_id = str(owner_id).strip()
         if not self.owner_id:
             raise ValueError('owner_id must be nonempty')
+        if (not isinstance(writing_time, time) or writing_time.tzinfo is not None
+                or writing_time.second != 0 or writing_time.microsecond != 0):
+            raise ValueError('writing_time must be a local whole-minute time without timezone')
+        self.writing_time = writing_time
         self.llm = llm
         self.clock = clock if clock is not None else lambda: datetime.now(timezone.utc)
 
@@ -73,7 +78,7 @@ class DailyWritingJob:
         day = run_date if run_date is not None else local.date()
         if type(day) is not date or day > local.date():
             raise ValueError('run_date must be today or a past calendar date')
-        if not dry_run and day == local.date() and local.time() < time(23, 30):
+        if not dry_run and day == local.date() and local.time() < self.writing_time:
             return None
         existing, events = await asyncio.to_thread(self._load, day, current, regenerate or dry_run)
         if existing is not None:

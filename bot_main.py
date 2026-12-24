@@ -21,7 +21,7 @@ from src.core.conversation import ConversationService, MAX_INPUT_CHARS
 from src.core.memory import DuplicateMessage
 from src.core.metrics import SHANGHAI, utc_text
 from src.core.status import StatusService
-from src.core.scheduler import SchedulerService
+from src.core.scheduler import DailyWindow, SchedulerService
 from src.core.startup import StartupCompensator
 from src.core.self_context import build_self_context
 from src.core.self_profile import SelfProfileService
@@ -35,7 +35,7 @@ from src.core.tooling import build_tool_loop
 from src.core.tool_loop import ToolLoopError
 from src.core.tool_audit import ToolAuditError
 from src.core.news_commands import NEWS_COMMANDS, NewsCommands
-from src.jobs.morning import MORNING_WINDOW, MorningNewsJob
+from src.jobs.morning import MorningNewsJob
 from src.jobs.bedtime import BEDTIME_WINDOW, BedtimeReviewJob
 from src.jobs.daily_writing import DailyWritingJob
 from src.jobs.reading import ReadingJob
@@ -57,6 +57,7 @@ conversation_service = None
 vision_provider = None
 status_service = None
 scheduler_service = None
+morning_window = DailyWindow(config.morning_start, config.morning_end)
 morning_job = None
 bedtime_job = None
 daily_writing_job = None
@@ -72,7 +73,7 @@ outbox_service = None
 news_commands = None
 conversation_lock = asyncio.Lock()
 
-HELP_TEXT = "🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（08:00–09:30）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送\n/dream [YYYY-MM-DD] - 查看梦（虚构重组）\n/diary [YYYY-MM-DD] - 查看日记"
+HELP_TEXT = f"🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（{config.morning_start:%H:%M}–{config.morning_end:%H:%M}）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送\n/dream [YYYY-MM-DD] - 查看梦（虚构重组）\n/diary [YYYY-MM-DD] - 查看日记"
 
 
 @bot.on_startup()
@@ -100,8 +101,8 @@ async def on_startup():
         async def scheduled_morning(*, now, dry_run):
             await morning_job(now=now, dry_run=dry_run)
 
-        scheduler_service.add_job('morning_news', MORNING_WINDOW.trigger(), scheduled_morning,
-                                  window=MORNING_WINDOW)
+        scheduler_service.add_job('morning_news', morning_window.trigger(), scheduled_morning,
+                                  window=morning_window)
     if bedtime_job is not None:
         async def scheduled_bedtime(*, now, dry_run):
             await bedtime_job(now=now, dry_run=dry_run)
@@ -113,9 +114,9 @@ async def on_startup():
     if reading_job is not None and reading_job.enabled:
         scheduler_service.add_job('daily_reading', CronTrigger(hour=21, minute=0, timezone=SHANGHAI), reading_job)
     if dream_job is not None:
-        scheduler_service.add_job('daily_dream', CronTrigger(hour=23, minute=45, timezone=SHANGHAI), dream_job)
+        scheduler_service.add_job('daily_dream', CronTrigger(hour=config.daily_dream_time.hour, minute=config.daily_dream_time.minute, timezone=SHANGHAI), dream_job)
     if daily_writing_job is not None:
-        scheduler_service.add_job('daily_writing', CronTrigger(hour=23, minute=30, timezone=SHANGHAI),
+        scheduler_service.add_job('daily_writing', CronTrigger(hour=config.daily_writing_time.hour, minute=config.daily_writing_time.minute, timezone=SHANGHAI),
                                   daily_writing_job)
     if self_sync_job is not None:
         scheduler_service.add_job(
@@ -317,14 +318,14 @@ if __name__ == "__main__":
         tool_loop=tool_loop, tool_system_prompt=llm_client.build_system_prompt(tool_mode=True),
         context_provider=lambda user_id, now: build_self_context(DEFAULT_DB, user_id, now),
     )
-    morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
+    morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service, window=morning_window)
     bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)
     reading_job = ReadingJob(DEFAULT_DB, config.owner_qq, json_llm, enabled=config.reading_enabled)
-    daily_writing_job = DailyWritingJob(DEFAULT_DB, config.owner_qq, json_llm)
+    daily_writing_job = DailyWritingJob(DEFAULT_DB, config.owner_qq, json_llm, writing_time=config.daily_writing_time)
     dream_job = DreamJob(DEFAULT_DB, config.owner_qq, json_llm)
     backup_job = DailyBackupJob(DEFAULT_DB)
     dream_commands = DreamCommands(DEFAULT_DB, config.owner_qq)
-    news_commands = NewsCommands(scheduler_service, morning_job)
+    news_commands = NewsCommands(scheduler_service, morning_job, window=morning_window)
     print("=" * 60)
     print("🤖 赛博助手启动中...")
     print("=" * 60)

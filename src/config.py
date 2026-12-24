@@ -10,6 +10,8 @@
 `load_napcat_config()` 读取，其他模块不要自行解析 config.yaml。
 """
 import os
+import re
+from datetime import time
 from pathlib import Path
 from typing import Optional
 
@@ -41,6 +43,13 @@ class ConversationConfig(BaseModel):
     max_history_turns: int = 10
 
 
+def _time_setting(name: str, default: str) -> time:
+    value = os.getenv(name, default)
+    if re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', value) is None:
+        raise ValueError(f'{name} must use HH:MM')
+    return time.fromisoformat(value)
+
+
 class Config:
     """应用配置（来自 .env）"""
 
@@ -56,6 +65,12 @@ class Config:
             max_history_turns=int(os.getenv('MAX_HISTORY_TURNS', '10'))
         )
 
+        self.daily_writing_time = _time_setting('DAILY_WRITING_TIME', '23:30')
+        self.daily_dream_time = _time_setting('DAILY_DREAM_TIME', '23:45')
+        self.morning_start = _time_setting('MORNING_WINDOW_START', '08:00')
+        self.morning_end = _time_setting('MORNING_WINDOW_END', '09:30')
+        if self.morning_start < time(8):
+            raise ValueError('MORNING_WINDOW_START must be at or after 08:00')
         self.outbox = OutboxPolicy(
             social_daily_cap=int(os.getenv('PROACTIVE_DAILY_CAP', '3')),
             reminder_daily_cap=int(os.getenv('REMINDER_DAILY_CAP', '20')),
@@ -63,6 +78,7 @@ class Config:
                 os.getenv('REMINDER_ALLOW_QUIET_HOURS', 'true')
             ),
             reminder_grace_minutes=int(os.getenv('REMINDER_GRACE_MINUTES', '30')),
+            morning_start=self.morning_start, morning_end=self.morning_end,
         )
 
         self.reading_enabled = TypeAdapter(bool).validate_python(os.getenv('READING_ENABLED', 'true'))
