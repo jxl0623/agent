@@ -15,6 +15,7 @@ from src.core.memory import DuplicateMessage, MemoryStore
 from src.core.news_commands import NEWS_COMMANDS
 from src.core.dream_commands import is_dream_command
 from src.core.diary_commands import is_diary_command
+from src.core.qzone_commands import is_qzone_command
 from src.core.metrics import SHANGHAI, MetricsStore, utc_text
 from src.core.retrieval import _as_utc, _truncate
 from src.storage.db import connect
@@ -390,7 +391,7 @@ class ConversationService:
         self, user_id: str, command: str, channel_message_id: str, channel: str = "qq",
     ) -> bool:
         """Count one supported command; /clear and its receipt commit together."""
-        if command not in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS and not is_dream_command(command) and not is_diary_command(command):
+        if command not in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS and not is_dream_command(command) and not is_diary_command(command) and not is_qzone_command(command):
             raise ValueError("unsupported command")
         user_id = str(user_id).strip()
         channel = str(channel).strip()

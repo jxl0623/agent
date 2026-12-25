@@ -1,6 +1,9 @@
 import asyncio
 
 
+QZONE_ALLOWED_RIGHTS = frozenset({1, 4, 64})
+
+
 class SelfGatewayError(RuntimeError):
     pass
 
@@ -50,3 +53,13 @@ class NapCatSelfGateway:
         data = await self._data('get_qzone_msg_list', {'pos': 0, 'num': num})
         return [{key: item.get(key) for key in ('content', 'time', 'is_private', 'comment_num')}
                 for item in (data.get('msglist') or [])[:num] if isinstance(item, dict)]
+
+    async def send_qzone_msg(self, content: str, *, ugc_right: int = 64) -> dict:
+        if not isinstance(content, str) or not content.strip() or len(content.strip()) > 2000:
+            raise ValueError('content must contain 1 to 2000 characters')
+        if not isinstance(ugc_right, int) or isinstance(ugc_right, bool) or ugc_right not in QZONE_ALLOWED_RIGHTS:
+            raise ValueError('invalid ugc_right')
+        data = await self._data('send_qzone_msg', {'content': content.strip(), 'ugc_right': ugc_right})
+        raw_time = data.get('time')
+        return {'tid': str(data.get('tid') or ''),
+                'time': raw_time if isinstance(raw_time, int) and not isinstance(raw_time, bool) else 0}

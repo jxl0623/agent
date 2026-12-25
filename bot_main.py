@@ -30,6 +30,7 @@ from src.channels.qq_self import NapCatSelfGateway
 from src.providers.avatar import fetch_qq_avatar
 from src.jobs.self_sync import SelfSyncJob
 from src.core.diary_commands import DiaryCommands, is_diary_command
+from src.core.qzone_commands import QzoneCommands, is_qzone_command
 from src.core.usage import UsageRecorder
 from src.core.outbox import OutboxService
 from src.core.tooling import build_tool_loop
@@ -74,6 +75,7 @@ dream_job = None
 backup_job = None
 dream_commands = None
 diary_commands = None
+qzone_commands = None
 self_profile_service = None
 self_sync_job = None
 self_refresh_tasks = set()
@@ -81,7 +83,7 @@ outbox_service = None
 news_commands = None
 conversation_lock = asyncio.Lock()
 
-HELP_TEXT = f"🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（{config.morning_start:%H:%M}–{config.morning_end:%H:%M}）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送\n/dream [YYYY-MM-DD] - 查看梦（虚构重组）\n/diary [YYYY-MM-DD] - 查看日记"
+HELP_TEXT = f"🤖 可用命令:\n/clear - 清空对话历史\n/help - 显示帮助信息\n/status - 查看消息统计与运行状态\n/news - 触发今日早报（{config.morning_start:%H:%M}–{config.morning_end:%H:%M}）\n/simulate morning - 手动触发早报\n/simulate morning --dry-run - 只验证生成，不发送\n/dream [YYYY-MM-DD] - 查看梦（虚构重组）\n/diary [YYYY-MM-DD] - 查看日记\n/qzone post [--dry-run] [--private|--friends|--public] <正文> - 发 QQ 空间说说（默认仅自己可见）"
 
 
 @bot.on_startup()
@@ -205,10 +207,15 @@ async def on_private(event: PrivateMessageEvent):
         async with conversation_lock:
             if conversation_service is None:
                 raise RuntimeError("conversation storage is not initialized")
-            if message in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS or is_dream_command(message) or is_diary_command(message):
+            if message in {"/help", "/帮助", "/status", "/clear"} | NEWS_COMMANDS or is_dream_command(message) or is_diary_command(message) or is_qzone_command(message):
                 if message == "/status" and status_service is None:
                     raise RuntimeError("status storage is not initialized")
                 if not conversation_service.apply_command(user_id, message, channel_message_id):
+                    return
+                if is_qzone_command(message):
+                    if qzone_commands is None:
+                        raise RuntimeError('qzone commands are not initialized')
+                    await event.api.send_private_plain_text(user_id, await qzone_commands.execute(message))
                     return
                 if is_diary_command(message):
                     if diary_commands is None:
@@ -339,6 +346,7 @@ if __name__ == "__main__":
     llm_client.usage = usage_recorder
     vision_provider = VisionProvider(llm_client.client, config.openai.model, usage=usage_recorder)
     gateway = NapCatSelfGateway(lambda action, params: bot.api.qq._api.call(action, params))
+    qzone_commands = QzoneCommands(gateway)
     self_profile_service = SelfProfileService(
         DEFAULT_DB, config.owner_qq, gateway, fetch_qq_avatar, vision_provider=vision_provider,
     )

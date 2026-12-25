@@ -490,3 +490,109 @@ def test_background_self_refresh_failure_is_sanitized_and_does_not_stop_startup(
     assert started == [True]
     assert logs == [('[自我资料刷新失败] error_type={}', 'RuntimeError')]
     assert bot_module.self_refresh_tasks == set()
+
+
+@pytest.mark.parametrize('command', ['/qzone post 测试内容', '/qzone post --dry-run --friends 测试内容',
+                                     '/qzone post --all 测试内容'])
+def test_owner_qzone_command_receipt_no_llm_or_messages(bot_module, monkeypatch, command):
+    from contextlib import closing
+    from datetime import datetime, timezone
+    from src.core.qzone_commands import QzoneCommands
+    from src.storage.db import connect
+    monkeypatch.setattr(bot_module.config, 'owner_qq', 'owner')
+    monkeypatch.setattr(bot_module.conversation_service, 'clock', lambda: datetime(2026, 12, 25, tzinfo=timezone.utc))
+    chat = AsyncMock(side_effect=AssertionError('must not call LLM'))
+    monkeypatch.setattr(bot_module.llm_client, 'chat_with_context', chat)
+    gateway = types.SimpleNamespace(send_qzone_msg=AsyncMock(return_value={'tid': 'fictional-tid', 'time': 0}))
+    commands = QzoneCommands(gateway)
+    execute = AsyncMock(wraps=commands.execute)
+    monkeypatch.setattr(commands, 'execute', execute)
+    monkeypatch.setattr(bot_module, 'qzone_commands', commands)
+    first, duplicate = [event('owner', command, message_id='qzone-once') for _ in range(2)]
+    asyncio.run(bot_module.on_private(first))
+    asyncio.run(bot_module.on_private(duplicate))
+    execute.assert_awaited_once_with(command)
+    if command == '/qzone post 测试内容':
+        gateway.send_qzone_msg.assert_awaited_once_with('测试内容', ugc_right=64)
+        first.api.send_private_plain_text.assert_awaited_once_with('owner', 'QQ 空间说说已发表（仅自己可见）。tid：fictional-tid')
+    else:
+        gateway.send_qzone_msg.assert_not_called()
+        first.api.send_private_plain_text.assert_awaited_once()
+    duplicate.api.send_private_plain_text.assert_not_called()
+    chat.assert_not_called()
+    with closing(connect(bot_module.conversation_service.db_path)) as con:
+        assert con.execute('SELECT count(*) FROM messages').fetchone()[0] == 0
+        assert con.execute('SELECT commands FROM daily_metrics').fetchall()[0][0] == 1
+        assert con.execute("SELECT count(*) FROM agent_state WHERE key LIKE 'metrics_command:%'").fetchone()[0] == 1
+        assert con.execute('SELECT count(*) FROM outbox').fetchone()[0] == 0
+
+
+@pytest.mark.parametrize('kind', ['non_owner', 'group', 'missing_id'])
+def test_rejected_qzone_never_replies_sends_or_writes(bot_module, monkeypatch, kind):
+    from contextlib import closing
+    from src.core.qzone_commands import QzoneCommands
+    from src.storage.db import connect
+    monkeypatch.setattr(bot_module.config, 'owner_qq', 'owner')
+    gateway = types.SimpleNamespace(send_qzone_msg=AsyncMock())
+    monkeypatch.setattr(bot_module, 'qzone_commands', QzoneCommands(gateway))
+    chat = AsyncMock()
+    monkeypatch.setattr(bot_module.llm_client, 'chat_with_context', chat)
+    incoming = event('other' if kind == 'non_owner' else 'owner', '/qzone post 测试内容',
+                     message_id='' if kind == 'missing_id' else 'qzone-rejected')
+    if kind == 'group':
+        incoming.group_id = 'group'
+        asyncio.run(bot_module.on_group(incoming))
+    else:
+        asyncio.run(bot_module.on_private(incoming))
+    gateway.send_qzone_msg.assert_not_called()
+    chat.assert_not_called()
+    incoming.api.send_private_plain_text.assert_not_called()
+    with closing(connect(bot_module.conversation_service.db_path)) as con:
+        for table in ('daily_metrics', 'agent_state', 'messages', 'outbox'):
+            assert con.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == 0
+
+
+def test_qzone_unknown_send_result_is_not_retried_on_redelivery(bot_module, monkeypatch):
+    from src.channels.qq_self import SelfGatewayError
+    from src.core.qzone_commands import QzoneCommands
+    monkeypatch.setattr(bot_module.config, 'owner_qq', 'owner')
+    gateway = types.SimpleNamespace(send_qzone_msg=AsyncMock(side_effect=SelfGatewayError('private-detail')))
+    monkeypatch.setattr(bot_module, 'qzone_commands', QzoneCommands(gateway))
+    first, duplicate = [event('owner', '/qzone post 虚构正文', message_id='qzone-timeout') for _ in range(2)]
+    asyncio.run(bot_module.on_private(first))
+    asyncio.run(bot_module.on_private(duplicate))
+    gateway.send_qzone_msg.assert_awaited_once_with('虚构正文', ugc_right=64)
+    assert '结果未知' in first.api.send_private_plain_text.await_args.args[1]
+    duplicate.api.send_private_plain_text.assert_not_called()
+
+
+def test_qzone_predicate_help_initialization_and_no_model_tool(bot_module):
+    import ast
+    from pathlib import Path
+    from unittest.mock import Mock
+    import src.core.conversation as conversation
+    from src.core.qzone_commands import QzoneCommands, is_qzone_command
+    from src.core.tooling import build_tool_loop, build_tool_registry
+    assert bot_module.is_qzone_command is is_qzone_command
+    assert conversation.is_qzone_command is is_qzone_command
+    assert '/qzone post' in bot_module.HELP_TEXT
+    assert bot_module.qzone_commands is None
+    path = bot_module.conversation_service.db_path
+    registry = build_tool_registry(path, outbox=Mock(), json_llm=Mock())
+    loop = build_tool_loop(path, outbox=Mock(), json_llm=Mock(), provider=Mock())
+    for registered in (registry, loop.registry):
+        names = {entry['function']['name'] for entry in registered.schemas_for_model(is_owner=True)}
+        assert names == {'memo_create', 'reminder_create', 'search_memory', 'search_knowledge',
+                         'summarize_url', 'get_news', 'read_diary'}
+    tree = ast.parse((Path(__file__).resolve().parents[2] / 'bot_main.py').read_text(encoding='utf-8'))
+    main = next(node for node in tree.body if isinstance(node, ast.If)
+                and ast.unparse(node.test) == "__name__ == '__main__'")
+    index = next(i for i, node in enumerate(main.body) if isinstance(node, ast.Assign)
+                 and any(isinstance(t, ast.Name) and t.id == 'gateway' for t in node.targets))
+    wiring = main.body[index + 1]
+    assert isinstance(wiring, ast.Assign) and ast.unparse(wiring.targets[0]) == 'qzone_commands'
+    gateway = object()
+    namespace = dict(gateway=gateway, QzoneCommands=QzoneCommands)
+    exec(compile(ast.Module(body=[wiring], type_ignores=[]), '<qzone-init>', 'exec'), namespace)
+    assert isinstance(namespace['qzone_commands'], QzoneCommands)
+    assert namespace['qzone_commands'].gateway is gateway
