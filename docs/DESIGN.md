@@ -30,9 +30,11 @@
 | 23:30–23:55 | 日记、梦、记忆整理 | 内部，不主动发 |
 | 00:00–08:00 | 安静 | 不发言（提醒例外见 HANDOFF §4） |
 
+上表为默认节律；`DAILY_WRITING_TIME`、`DAILY_DREAM_TIME`、`MORNING_WINDOW_START/END`（起点必须 ≥08:00）与 `READING_SHARE_TIME` 可由 `.env` 调整，默认值不变。
+
 **主动消息的硬规则以 [`../HANDOFF.md`](../HANDOFF.md) §4 为唯一事实源**：每日上限、间隔、安静时段、提醒例外、outbox 幂等/状态机、错过不补发，均不在本节重复。
 
-命令（产品语义，不表示已实现）：
+命令（产品语义；实现与部署状态见 HANDOFF §2）：
 
 | 命令 | 作用 |
 |---|---|
@@ -47,7 +49,7 @@
 
 命令仅 owner 可用；群聊不响应。
 
-M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度/outbox 由入口注入只读运行状态回调，按 scheduler.running 和已注册 job 显示是否启用及下次早报/回顾/阅读/日记/梦上海时间（后四项仅隔离开发版）；未注入时明确显示未启用。
+M1 `/status` 当前实现：状态服务只读本用户保存的消息总数（含 `/clear` 前历史及 system 行）、最后 user/assistant 对话时间、上海日期内的用户/助手消息数，并从 `daily_metrics` 读取今日命令数。入口先记录本次命令，因此显示值包含本次 `/status`；命令文本与回复不写入 messages，不调用 LLM、不展示正文/密钥。当前上海日期按 UTC+08:00 计算；最后时间按同一时区展示。业务调度/outbox 由入口注入只读运行状态回调，按 scheduler.running 和已注册 job 显示是否启用及下次各任务上海时间；未注入时明确显示未启用。
 
 ---
 
@@ -176,7 +178,7 @@ migrate(con) -> int                        # schema_version，幂等
 
 - 文件：`data/agent.db`；SQLite；WAL；`foreign_keys=ON`；`busy_timeout=5000`；`synchronous=NORMAL`。
 - 版本：`schema_version` 表 + SQL 迁移（`src/storage/migrations/`）。
-- 当前运行库与开发分支均为 migrations 001–013（schema v13）：009 新增 embeddings 元数据表与 sqlite-vec `vec0` 向量表，010 新增 memory_items 作用域、话题、生命周期和更新时间字段/索引，011 新增 memory_sources 多来源事件与逐字引文，012 新增 outbox.sending_since，013 新增只保存计量字段的 llm_usage；001–008 随 2026-12-19 部署进入正式库，009–013 随 2026-12-21 部署进入正式库（v8→v13，迁移前备份与只读核对见 HANDOFF §0）；正式库版本仍以只读核对为准。
+- 当前运行库与开发分支均为 migrations 001–014（schema v14）：009 新增 embeddings 元数据表与 sqlite-vec `vec0` 向量表，010 新增 memory_items 作用域、话题、生命周期和更新时间字段/索引，011 新增 memory_sources 多来源事件与逐字引文，012 新增 outbox.sending_since，013 新增只保存计量字段的 llm_usage，014 将 `/clear` 之后已发送的 outbox 主动消息回填为 `channel='outbox'` 的 assistant 消息并重算每日指标；001–008 随 2026-12-19 部署进入正式库，009–013 随 2026-12-21 部署进入正式库（v8→v13），014 已随上一批应用（运行库 schema v14，迁移前备份与只读核对见 HANDOFF §0）；正式库版本仍以只读核对为准。
 - 迁移原则：不在 001 上直接改；每个实现任务新增 migration，带迁移测试和迁移前备份。
 - 备份：M4-4 已实现每日 `VACUUM INTO` 到临时文件，校验后原子替换，保留最近 7 个日历日期；迁移前非空库备份机制不变。2026-12-21 已部署到运行实例，启动时生成首份 `data/backups/agent-2026-12-21.db`（完整性/外键/schema v13 校验通过）；7 天保留尚未经历完整周期。
 
@@ -197,16 +199,16 @@ migrate(con) -> int                        # schema_version，幂等
 | `news_items` | 新闻；`canonical_url UNIQUE` |
 | `daily_events` | 日事件；`ts` UTC + `date` 本地；`source_type/source_id`；`dedupe_key` + `UNIQUE(user_id, dedupe_key)` |
 | `daily_summaries` | 日总结；`UNIQUE(user_id, date)`；`source_event_ids` JSON |
-| `diaries` / `dreams` | 日记/梦；`UNIQUE(user_id, date)`；`source_event_ids` JSON |
-| `agent_state` | 心情/精力/当前活动等 KV |
+| `diaries` / `dreams` | 日记/梦；`UNIQUE(user_id, date)`；`source_event_ids` JSON；`daily_summaries.mood`/`diaries.mood` 保存 AI 心情标签（旧数据可 NULL） |
+| `agent_state` | 心情/精力/当前活动等 KV；另存 `self:profile`、`conversation_clear_after`、`reading_hint_offered`、`memory_consolidation:YYYY-MM-DD` 等状态 |
 | `agent_projects` / `interests` | 长期项目/兴趣 |
-| `outbox` | 主动消息队列；`UNIQUE(user_id, kind, idem_key)`；status 枚举见 HANDOFF §4；migration 012 增加可空 `sending_since` |
+| `outbox` | 主动消息队列；`UNIQUE(user_id, kind, idem_key)`；status 枚举见 HANDOFF §4；migration 012 增加可空 `sending_since`；migration 014 回填历史已发送主动消息；社交 kind 含 `reading_share` |
 | `llm_usage` | migration 013；UTC ts、上海 date、kind、内部 task、model、可空 token 与 latency_ms；无 prompt/响应正文，无金额单价 |
 | `job_runs` | 定时任务运行记录；`UNIQUE(job, run_date)` |
 | `daily_metrics` | 留存指标；`UNIQUE(date, user_id)`；`proactive_sent` 只计社交主动，提醒单独计数 |
 
 - M1 每日指标：`MemoryStore` 在消息写入的同一事务中，从保存的 messages 重算上海当日 user/assistant 数并 upsert，只更新消息字段，保留 commands 和其他指标；重复刷新不累加。只刷新触达日期，不批量回填过去日期；system 行、命令及命令回复不计聊天数。`ConversationService` 支持注入时钟，对话成功后按落库时间归日，LLM 失败不计数。
-- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前运行库与开发 schema 均为 v13（001–013）。
+- M1 命令指标：支持 `/help`、`/帮助`、`/clear`、`/status`；M2-6 增加 `/news`、`/simulate morning`、`/simulate morning --dry-run`，共用命令收据与计数。其他输入保留现有对话路径。`agent_state.key` 使用 `metrics_command:` 加 JSON 编码的 `[channel, channel_message_id]`，value 为首次处理的上海日期，updated_at 为 UTC 时间；不保存命令正文。事务使用 `BEGIN IMMEDIATE`，先检查消息/命令收据，未重复才写收据并给 commands 加一；`/clear` 的召回边界与计数同事务。重复投递静默丢弃，收据跨重启/跨日保留；命令统计自启用后记录，历史未记录命令不追算。M1 命令指标不新增 migration；当前运行库与开发 schema 均为 v14（001–014）。
 - M2-7：`MemoryStore.record_event(...)` 保持 §3 接口，要求 UTC aware `occurred_at`；内部 `EventStore` 复用调用方事务，`for_date(user_id, day)` 按上海日期、用户查询。默认去重键为 `source_type:source_id:type`；无 source_id 必须显式传键，重复写保留首次内容并返回原 id。
 - migration 004 只新增 `daily_events.ts/dedupe_key`、唯一索引和 `knowledge_notes.source_type/source_id`；旧行未知时间、去重键与来源保持 NULL，不推测回填。所有新增事件由记录接口写入时间与非空键；本阶段不新增知识、备忘或媒体业务入口，也不追算历史事件。
 - 成功早报的每条新闻在 outbox sent、pushed_at、指标的同一事务记录事件，以 `outbox:{id}:news:{news_id}` 去重，允许同一新闻在不同自然日被真实分享。发送失败、过窗、dry-run 和无新闻兜底不记录新闻事件；远端已发送但本地事务失败先保留 sending，M4-1 起满 300 秒按结果未知终态回收，不擅自重发，也不补写发送成功副作用。
@@ -216,19 +218,19 @@ migrate(con) -> int                        # schema_version，幂等
 - `MemoStore.add` 只写 `memos` 的 `user_id/content/created_at`；内容去首尾空白并限制为 1–500 字，`due_at` 保持 NULL、`status` 使用默认值，不写 deprecated 字段，也不创建事件或 outbox。v1 的 `memos.due_at/status` 已标记 deprecated，不再写入/读取。
 - migration 008 创建 `reminders`，包含用户、内容、UTC aware ISO `due_at`、状态、幂等键、创建/更新时间及可空 `sent_at`；状态限制为 `pending/sent/missed/cancelled/done`，并有 `UNIQUE(user_id, idem_key)` 与 `(user_id,status,due_at)` 索引。`ReminderStore.create` 将去首尾空白后的 content 与 UTC `due_at` 规范化后以 SHA-256 生成稳定 `idem_key`，在 `BEGIN IMMEDIATE` 中用 `ON CONFLICT DO NOTHING` 保证并发幂等；仅写入 pending、sent_at=NULL 的新行。`ReminderService` 负责把仍为 pending 的提醒入队为 `kind=reminder`，payload 为提醒文本和 reminder id，outbox 幂等键使用 `reminder_key(reminder_id, due_at)`；重复创建只复用已有 outbox。
 - `ReminderService.cancel/complete` 只允许 owner 作用于自己的提醒：pending 可变为 cancelled/done，sent 可变为 done；对应 outbox 为 pending/failed 时先取消，sending/sent 不静默覆盖，cancelled/done/missed 不再改变。`OutboxService` 在同一事务把 reminder outbox 的 sent 同步为 reminder sent，把 missed/skipped 同步为 reminder missed，并只更新仍为 pending 的 reminder；非法 payload 或缺失 reminder 行 no-op。4A 不接 outbox，4B 完成创建、发送和状态联动；不接最终聊天。
-- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries、006 dreams、007 media/message_media、008 reminders、009 embeddings 元数据与 sqlite-vec `vec0` 向量表、010 memory_items 作用域/话题/生命周期、011 memory_sources、012 outbox.sending_since、013 llm_usage。001–008 已于 2026-12-19 部署正式库；009–013 已于 2026-12-21 经 owner 批准部署到正式库（v8→v13，见 HANDOFF §0）。后续 migration 仍须经 owner 批准；不要在已发布迁移上直接改。
+- 迁移归属：002 messages 幂等、003 outbox 发送字段、004 daily_events/knowledge 来源、005 diaries/summaries、006 dreams、007 media/message_media、008 reminders、009 embeddings 元数据与 sqlite-vec `vec0` 向量表、010 memory_items 作用域/话题/生命周期、011 memory_sources、012 outbox.sending_since、013 llm_usage、014 outbox 历史消息回填与每日指标重算。001–008 已于 2026-12-19 部署正式库；009–013 已于 2026-12-21 经 owner 批准部署到正式库（v8→v13）；014 已随上一批应用到运行库（schema v14，见 D61）。后续 migration 仍须经 owner 批准；不要在已发布迁移上直接改。
 
 检索：
 
 - **v1**：FTS5 `trigram` + 最近时间；`len(query) < 3` 用 `LIKE '%…%' ESCAPE '\'`，并转义 `%`/`_`/`\`；≥3 字用 MATCH 短语。
-- **v2**：M3-1 本地 embeddings、M3-2 独立只读混合检索、M3-3 50 问真实本地模型评测与消融、M3-4 记忆冲突/作用域/夜间保留、M3-5 provenance 均已完成；当前仍不接聊天/工具。
+- **v2**：M3-1 本地 embeddings、M3-2 独立只读混合检索、M3-3 50 问真实本地模型评测与消融、M3-4 记忆冲突/作用域/夜间保留、M3-5 provenance 均已完成；T8b 已在默认关闭配置下接入夜间整理/回填与聊天/工具混合检索（见 §10）。
 
 M3-1 embeddings 契约：
 
 - `LocalBGEEmbeddingProvider` 固定 `BAAI/bge-small-zh-v1.5` revision `7999e1d3359715c523056ef9478215996d62a620`，使用本地 transformers + torch CPU，`local_files_only=True`；文档取 CLS 向量并 L2 归一化，query 前置“为这个句子生成表示以用于检索相关文章：”，维度固定 512。模型目录为 `data/models/bge-small-zh-v1.5`，不进入仓库；权重 SHA-256 为 `354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026`，config SHA-256 为 `3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a`。
 - migration 009 将可查询元数据放在普通表 `embeddings`，将 `float[512]` cosine 向量放在 `embedding_vectors` vec0 虚拟表；两者共享 id/rowid。写入、更新和删除在同一事务内完成；唯一键保证同一用户、来源、模型只保留一条。
 - `VectorStore` 每次独立连接并加载 sqlite-vec；校验用户、来源类型、来源 id、模型、aware 时间与有限 512 维向量。KNN 必须按 user/model 过滤，可选按 message/knowledge/memory 过滤；distance 升序，同距按 source type/id 保证确定性，禁止跨用户泄露。
-- `EmbeddingService` 以原始文本 UTF-8 SHA-256 判断内容是否变化；相同 model/hash 跳过 provider，变化时重新嵌入并幂等 upsert。backfill 只读取 messages、knowledge_notes、memory_items，只写 embeddings 两表；dry-run 不加载模型、不写库，force 才重做未变化项。回填脚本不自动迁移目标库，要求显式 `--db` 已为最新 schema（当前 v13），否则拒绝执行。
+- `EmbeddingService` 以原始文本 UTF-8 SHA-256 判断内容是否变化；相同 model/hash 跳过 provider，变化时重新嵌入并幂等 upsert。backfill 只读取 messages、knowledge_notes、memory_items，只写 embeddings 两表；dry-run 不加载模型、不写库，force 才重做未变化项。回填脚本不自动迁移目标库，要求显式 `--db` 已为最新 schema（当前 v14），否则拒绝执行。
 - M3-1 不改变现有 `search_memory`、`search_knowledge`、工具循环或聊天路径；`conversation_clear_after` 的 `/clear` 边界由 M3-2 检索层处理，索引层不删除清空前源数据。
 
 M3-2 混合检索契约：
@@ -238,13 +240,13 @@ M3-2 混合检索契约：
 - 模式权重：FTS 为 `0.70/0/0.20/0.10`，vector 为 `0/0.70/0.20/0.10`，默认 hybrid 为 `0.35/0.45/0.10/0.10`（顺序为 FTS/vector/recency/importance）；recency 使用 30 天半衰期，core 额外加 0.05。排序按最终分、时间、source type/id 确定。
 - FTS 对三类来源分别取候选：查询少于 3 字时使用转义 LIKE，否则使用 FTS5 phrase 与 bm25 名次分；vector 对 query 只编码一次，按用户/model/source type 检索，并回查源行。正文 SHA-256 与 embedding 元数据不一致时丢弃 stale vector 证据，同一来源仍可由 FTS 命中。
 - message 候选必须为 user/assistant、非空且 id 大于 `conversation_clear_after`；向量检索先取足够候选再应用该边界，避免清空前更近向量挤空有效结果。知识正文优先 summary、否则 raw；核心记忆只读取指定 `scope` 且 `status=active` 的 memory_items，superseded/faded 及其它 scope 不进入 FTS、vector 回查或 core_memories。
-- M3-2 全程只读，不更新 last_accessed、embedding 或其他表，不新增 migration，不调用 LLM/网络；现有 `search_memory`、`search_knowledge`、ConversationService、工具循环保持不变，直到离线评测后另行决定接入。
+- M3-2 本身全程只读，不更新 last_accessed、embedding 或其他表，不新增 migration，不调用 LLM/网络；T8b 在不改权重的条件下按默认关闭配置接入聊天/工具（见 §10）。
 
 M3-3 记忆 v2 评测契约：
 
 - `tests/eval/memory_v2_dataset.json` 固定为 version 1 的全虚构受控数据集：92 条文档、50 道题、参考时间 `2026-01-01T00:00:00Z`。类别固定为 keyword_exact 10、semantic_paraphrase 15、short_query 5、knowledge_note 5、core_memory 5、recency_ranking 5、importance_ranking 5；文档覆盖 message/knowledge/memory、owner/other、清空前陷阱、跨用户答案陷阱及至少 20 条未引用干扰项。
 - 数据校验保证答案在预期可见 owner 文档中唯一、query 不含答案、语义改写与目标正文没有共同三字连续片段；排序题显式绑定新旧或高低 importance 对照文档，knowledge 覆盖 summary 优先与 raw 回退。
-- `scripts/eval_memory_v2.py` 只支持 `--seed`。当前代码每次在临时目录迁移到最新 schema v13，按固定时间灌入两个虚构用户，使用 `LocalBGEEmbeddingProvider` 与 `EmbeddingService.backfill` 为双方生成向量，再以原始 M3-2 权重分别运行 fts/vector/hybrid；不提供正式库参数、不联网、不调用 LLM，临时目录完成后删除。M3-3 已记录的真实报告生成于当时的 schema v9；migration 010 默认 active/user、migration 011 的空 provenance 表与 migration 012 的空 sending_since 列与 migration 013 的空 llm_usage 表不改变数据集与指标口径。
+- `scripts/eval_memory_v2.py` 只支持 `--seed`。当前代码每次在临时目录迁移到最新 schema v14，按固定时间灌入两个虚构用户，使用 `LocalBGEEmbeddingProvider` 与 `EmbeddingService.backfill` 为双方生成向量，再以原始 M3-2 权重分别运行 fts/vector/hybrid；不提供正式库参数、不联网、不调用 LLM，临时目录完成后删除。M3-3 已记录的真实报告生成于当时的 schema v9；migration 010 默认 active/user、migration 011 的空 provenance 表与 migration 012 的空 sending_since 列与 migration 013 的空 llm_usage 表不改变数据集与指标口径。
 - 每题 Top 5，以首条包含标准答案的证据位置计算 rank；accuracy@1 与 recall@1/3/5 按命中题数除以 50，MRR 为 `mean(1/rank)`，未命中记 0。报告同时按七类聚合，并计算 hybrid-minus-fts；不设准确率硬门槛。
 - 安全指标统计全部命中的跨用户/无法映射来源和 `message.id <= conversation_clear_after`；退出码 0 表示评测完成且两类计数均为 0，1 表示报告已写但发现违规，2 表示输入、模型或 IO 错误。
 - 报告仅包含题目 ID、类别、排名/布尔值、聚合指标、模型 ID/维度和 canonical JSON SHA-256，不写语料、question、query、答案、文档 key、用户标识或数据库路径。M3-3 不修改检索逻辑/权重，不接现有工具、聊天或 bot，不新增 migration。
@@ -326,8 +328,8 @@ M1 召回验收：
 
 1. M2-8 已实现，2026-12-19 已部署运行实例（真实定时触发仍待观察）。上海时间 22:00–23:30 闭区间随机触发；入口与早报共用一个每 30 秒 outbox 轮询，`/status` 展示下次回顾时间。
 2. 只读取 owner 上海当日 `daily_events`，排除 `ts IS NULL` 的历史未知时间和晚于当前时刻的记录；已有消息/新闻自动记录，其他来源复用事件接口，不虚构未接入的数据。少于两条有效事件不调用模型、不入 outbox；调度本次正常结束，当日不自动重跑。
-3. 模型只返回 2–3 个不同的 `highlight_event_ids` 和其中 1–2 个不同的 `question_event_ids`；严格 schema 与来源集合校验，不接受自由生成的经历/摘要。问题必须关联已选事件；不合法输出最多修复一次，仍失败或上游错误原样抛出，不生成兜底回顾。
-4. highlight 正文逐行引用事件原文并标明来源类型；每个选定提问事件附固定的感受/收获问题，末尾邀请分享心情、不强制回复。新闻等外部材料保持引用，不改写成用户亲身经历。回复沿现有对话路径存储。
+3. 模型先返回 2–3 个不同的 `highlight_event_ids` 和其中 1–2 个不同的 `question_event_ids`；严格 schema 与来源集合校验，不接受自由生成的经历/摘要。问题必须关联已选事件；不合法输出最多修复一次，仍失败或上游错误原样抛出，不生成兜底回顾。
+4. 第二步生成朋友口吻正文 `ReviewMessage{message, evidence[{event_id, quote}]}`：`message` 为 20–600 个非空白字符且总长度 ≤600，禁止 `引用事件`、`回忆问题（事件`、`（来源：` 及 `事件 #数字` 等工程标签；`evidence` 的事件 ID 集合必须恰好等于 `highlight_event_ids`（各一次），`quote` 逐字来自对应事件内容。新闻等外部材料不得改写成用户或 AI 的亲身经历；正文自由叙事仍需提示词约束与抽检。回复沿现有对话路径存储，不再保留旧模板兜底。
 5. outbox kind=`bedtime_review`，`idem_key` 为上海日期，payload 含 `text/source_event_ids`；同日重试复用首次 payload、不重新生成。发送仍遵守 owner gate、社交额度/间隔和窗口，生成后以新鲜时钟复查，过窗不发送；发送失败按 outbox 最多三次尝试。
 6. 直接调用 job 的 dry-run 可全天预览，仅查询事件并调用模型，不写库、不发送；本阶段不增加 QQ 命令、依赖或迁移。测试使用临时 SQLite 和本地协议服务，不代表真实 LLM/QQ 验收。
 
@@ -345,17 +347,19 @@ M1 召回验收：
 
 **M2-9 当前实现（2026-12-19 已部署运行实例；真实定时触发待观察）**：
 
-- `DailyWritingJob` 在 23:30 生成内部日总结与日记，不触发 outbox/QQ；记忆整理、梦、查看命令与自动开机补偿不属于此任务。可显式传入过去的 `run_date: date` 补做内部产物，拒绝未来日期；默认使用上海当天，跨午夜生成仍保留开始时的日期。
+- `DailyWritingJob` 默认在上海 23:30（可由 `DAILY_WRITING_TIME` 配置）生成内部日总结与日记，不触发 outbox/QQ；记忆整理、梦、查看命令与自动开机补偿不属于此任务。可显式传入过去的 `run_date: date` 补做内部产物，拒绝未来日期；默认使用上海当天，跨午夜生成仍保留开始时的日期。
 - 只加载 owner 当天有时间且不晚于当前时刻的事件；无有效事件不调用模型、不写空产物。一条有效事件即可生成。旧事件未知时间不推测补齐。
-- 同一次 JSON 调用返回 `summary/diary/evidence`，evidence 为不同的真实事件 ID 与逐字引文；每条引文必须来自对应事件，并以 `「引文」` 同时出现在日总结与日记中。日记以“我”开头、AI 助手第一人称，200–400 个非空白 Unicode 字符（含标点），总长度也不超过 400 字符。失败最多修复一次，仍失败则抛出，不降级拼凑正文。
-- 提示词区分用户陈述、新闻材料与 AI 经历，禁止推断情绪/身体经历；代码只机械验证结构、字数、开头、ID 和引文，不宣称这些检查能证明自由叙事全文无幻觉。真实模型叙事事实一致性仍需抽检。
+- 同一次 JSON 调用返回 `summary/diary/mood/evidence/diary_event_ids`：`summary` 非空且以 `「引文」` 包含每条 `evidence.quote`；`diary` 以“我”开头、AI 助手第一人称，200–400 个非空白 Unicode 字符（含标点）且总长度 ≤400，不再要求逐字引文；`mood` 为 1–12 个字符、不能含换行或首尾空白；`evidence` 为不同的真实事件 ID 与逐字引文；`diary_event_ids` 非空、不重复且覆盖当日全部 `reading` 事件。`diaries.source_event_ids` 保存 `diary_event_ids`，`daily_summaries.source_event_ids` 保存 `evidence` 事件 ID。失败最多修复一次，仍失败则抛出，不降级拼凑正文。
+- `daily_summaries.mood` 与 `diaries.mood` 保存生成值（旧数据可为 NULL），`regenerate=True` 覆盖 mood，`dry_run` 返回含 mood 的预览。`/diary [YYYY-MM-DD]` 只读查看 owner 当天或指定日期日记（有 mood 时显示，不写库、不调模型）；新增 owner-only 只读 `read_diary` 工具，仅在主人当面询问时查询当前 owner 的 `diaries`，审计落 `tool_calls`，不写业务表，日记正文与 mood 默认不进每轮上下文。
+- 提示词区分用户陈述、新闻材料与 AI 经历，禁止推断情绪/身体经历；代码只机械验证结构、字数、开头、ID、mood 和引文，不宣称这些检查能证明自由叙事全文无幻觉。真实模型叙事事实一致性仍需抽检。
 - migration 005 给 `daily_summaries/diaries` 增加可空 `source_event_ids` 和 `(user_id,date)` 唯一索引；旧正文/心情保留，来源未知仍 NULL。发现历史重复时迁移原样失败并回滚，不自动删行；既有迁移器先创建备份。dreams 不在本次迁移范围。
 - 新生成产物的来源 JSON 非空；两表在 `BEGIN IMMEDIATE` 同事务保存。默认 `DO NOTHING`，重跑复用已保存正文；存在单个旧产物时只补缺失表，不覆盖旧内容。显式 `regenerate=True` 才更新正文/来源并清空旧 mood/highlights，更新失败两表一起回滚。并发默认运行保留首次提交的一对正文；可能重复调用模型，不重复落行。
 - dry-run 可全天调用，重新生成预览但不落库/发送；时间、日期、模型均可注入。验证使用临时数据库和本地 HTTP 协议服务，不等同真实模型验收。
 
 ### 5.6 调度与补偿
 
-- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。M2-10 增加可关闭的 21:00 阅读任务及下次阅读状态；共享原有 outbox 轮询，不增加发送器。M2-11 增加 23:45 内部梦任务及下次梦境状态，不增加发送器；M2-12 所有 job 统一支持 `now`/`dry_run`，窗口 job 将 SchedulerService 时钟透传给业务 job；人工外发仍只用 `/news`，无新增模拟发送命令。M2-7～M2-12 代码已于 2026-12-19 随部署检查点进入运行实例；M3/M4 代码与迁移已于 2026-12-21 部署（运行实例代码 `b6a065e`，正式库 schema v13），但 M3 检索/记忆整理尚未接线。
+- `SchedulerService` 仅构造时不启动、不访问数据库；composition root 在 `on_startup` 调用 `start(bot)`，注册 `on_close` 清理。M2-6 已注册早报 Cron 和每 30 秒 outbox 轮询；M2-8 增加睡前回顾 Cron，共用同一轮询；`/status` 从运行状态展示启用情况及下次早报/回顾。M2-9 增加 23:30 日记/日总结 Cron，`/status` 也展示其下次时间。M2-10 增加可关闭的 21:00 阅读任务及下次阅读状态；共享原有 outbox 轮询，不增加发送器。M2-11 增加 23:45 内部梦任务及下次梦境状态，不增加发送器；M2-12 所有 job 统一支持 `now`/`dry_run`，窗口 job 将 SchedulerService 时钟透传给业务 job；人工外发仍只用 `/news`，无新增模拟发送命令。M2-7～M2-12 代码已于 2026-12-19 随部署检查点进入运行实例；M3/M4 代码与迁移已于 2026-12-21 部署（运行实例代码 `b6a065e`，正式库 schema v13）；T8b 的记忆整理/回填与混合检索已实现但默认关闭（见 §10），当前运行中进程尚未加载 `3c0f096`/`fcc126f`。
+- 日记/梦/早报/阅读分享/记忆任务的 Cron 时间与早报窗口由 `Config`/`.env` 注入：`DAILY_WRITING_TIME`（默认 23:30）、`DAILY_DREAM_TIME`（默认 23:45）、`MORNING_WINDOW_START/END`（默认 08:00/09:30，起点 ≥08:00）、`READING_SHARE_TIME`（默认 20:00）、`MEMORY_CONSOLIDATION_TIME`（默认 23:50）、`MEMORY_EMBEDDING_TIME`（默认 23:55）；`OutboxPolicy` 与 `NewsCommands` 共用同一早报窗口，`/news` 不可绕过窗口。
 - APScheduler 与机器人共用事件循环；默认 `coalesce=True/max_instances=1/misfire_grace_time=30`。业务时钟可注入；测试用真实 date/interval 触发器验证调度，窗口测试无需等待真实业务时间。
 - `DailyWindow` 是不跨午夜的上海本地闭区间；Cron jitter 默认覆盖窗口长度，也可显式缩短，禁止越界；执行前（含排队后）复查窗口，超窗写 `job_runs.skipped`。任务接收 `now/dry_run`，dry-run 不写运行记录。
 - 单进程内由 `_owner_lock` 保证 owner 任务串行；跨任务串行依赖单进程单实例运行约定。SQLite 在线程中运行，`BEGIN IMMEDIATE` 只按 `(job,run_date)` 原子认领：同一键 running/success/skipped 不重跑，failed 可由再次触发重新认领；其他任务的 running 行不再阻挡当前任务。失败/正常取消落 failed，仅存错误类型并原样抛出；正常关闭等待清理。启动阶段由 M4-2 将硬退出遗留的 running 统一回收为 failed/`StaleRunning`，使同键可按原 failed 规则重跑。
@@ -403,7 +407,7 @@ M1 召回验收：
 - **备份与校验**：默认目录为数据库同级 `backups/`，正式命名 `agent-YYYY-MM-DD.db`。day 为 calendar date（拒绝 datetime），keep_days 为正整数（拒绝 bool），源文件须存在；dry-run 不创建目录、不写/删任何文件。已有目标通过只读 integrity_check=ok、foreign_key_check 无行且 schema_version 可读时 skipped 不重写；损坏或非法则重建。源库用只读连接 VACUUM INTO 到该目录不匹配正式命名的临时文件，关闭连接后只读校验完整性/外键/schema 与源一致，再 os.replace 原子替换；此前任何失败清理临时文件、保留旧备份并抛错。
 - **保留范围**：仅在 created/skipped 成功后清理严格匹配 `^agent-\d{4}-\d{2}-\d{2}\.db$`、日期合法的普通文件，忽略目录、符号链接、其他名称和迁移 .bak。keep_days=7 时删除日期早于 day−6 天的文件（12-20 保留 12-14..12-20），不按文件 mtime 判断，未来日期不删。返回固定 date/status/file/removed，文件字段仅含文件名。
 - **调度**：DailyBackupJob 校验 aware 时间、按上海日期在线程执行备份。on_startup 保持 M4-2 StartupCompensator 不变，随后独立经 `run_job('daily_backup', ..., today, now=current)` 补做当天，再注册 04:00 上海 Cron（无 window），不补历史备份。当天成功回执不重复执行，failed 可再次触发重试；启动补做异常仅日志类型，不阻止后续调度启动。备份不进入 StartupCompensator outcomes，不调用 LLM/outbox/发送器，不改 M4-1～M4-3 规则。
-- **恢复演练与手动恢复**：仅临时库中验证 users/messages/daily_events/memory_items/outbox 等快照，修改源库后将备份复制到新临时路径，核对 integrity_check、foreign_key_check、schema_version、migrate 无操作及关键表一致。正式恢复仅 owner 批准后执行：停 bot/全部写入连接并保留故障现场 → 校验所选 `data/backups/agent-日期.db` 和运行代码 schema 兼容（当前运行库与备份均为 v13；回滚到部署前 v8 代码须用部署前备份并回退代码，且经 owner 批准）→ 复制覆盖 `data/agent.db` 并删除旧 `-wal`/`-shm` → 离线核对后启动并检查 /status。M4-4 当时未实际操作运行目录或正式库，后续随 2026-12-21 部署进入运行实例。
+- **恢复演练与手动恢复**：仅临时库中验证 users/messages/daily_events/memory_items/outbox 等快照，修改源库后将备份复制到新临时路径，核对 integrity_check、foreign_key_check、schema_version、migrate 无操作及关键表一致。正式恢复仅 owner 批准后执行：停 bot/全部写入连接并保留故障现场 → 校验所选 `data/backups/agent-日期.db` 和运行代码 schema 兼容（当前运行库为 v14，候选备份须逐一只读确认；回滚到 2026-12-21 部署前 v8 状态须用部署前备份并回退代码，且经 owner 批准）→ 复制覆盖 `data/agent.db` 并删除旧 `-wal`/`-shm` → 离线核对后启动并检查 /status。M4-4 当时未实际操作运行目录或正式库，后续随 2026-12-21 部署进入运行实例。
 
 **M4-5 回归与文档收尾（2026-12-21）**：仅做全量回归与文档收尾，不改业务代码/测试/状态、不新增接口/schema/migration，开发 schema 保持 v13，运行实例及正式库不变，已提交 `de1dbbc`（未推送）；该任务当时未部署，随后 2026-12-21 部署 `b6a065e`，正式库 v13。
 
@@ -443,13 +447,15 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 ### 5.8 每日阅读与兴趣选择 v0（M2-10）
 
 - 2026-12-19 已部署运行实例（真实定时触发待观察）。`READING_ENABLED` 默认 true、使用现有配置 bool 校验；false 时不注册 21:00 Cron，直接调用（含 dry-run）也不访问库/网络/模型。不增加 QQ 命令、发送、依赖或迁移；M4-2 启动补偿不包含每日阅读。
-- 21:00 上海时间运行内部 `ReadingJob`，复用新闻三源 `fetch_all`，仅阅读 RSS/Atom 标题与提要，不抓取正文、不声称读过全文。新闻 48 小时、论文 72 小时内且非未来/有时间/非空提要才入选；无合格材料不调用模型、不写假笔记。全源失败直接抛错；部分源失败使用现有抓取器返回的成功材料。无材料正常结束后当日不自动重跑。
-- 兴趣只读 owner 的 `interests.topic`；无已有兴趣时使用明确的初始选项 AI研究/Agent/模型能力/实际应用，而非推断用户兴趣。提示模型从给定 topic 与 URL 中选一条并输出中文笔记；代码校验笔记为 20–600 字符、逐字源提要引文不超过 200 字符，以及 topic/URL/引文及笔记中 `「引文」`，不单独检测中文语种，非法输出仅修复一次，仍失败原样抛出，不拼接降级笔记。
+- 21:00 上海时间运行内部 `ReadingJob`，T7a 起使用阅读源目录 `all_reading_sources()`：原新闻三源加 `ScienceDaily 太空与天文`（`科普与天文`）、`LitHub` 与 `The Marginalian`（`书评与文学`）三个公开 RSS 源；早报 `fetch_all` 仍只用原三源。仅阅读 RSS/Atom 标题与提要，不抓取正文、不声称读过全文。新闻 48 小时、论文 72 小时内且非未来/有时间/非空提要才入选；无合格材料不调用模型、不写假笔记。全源失败直接抛错；部分源失败使用现有抓取器返回的成功材料。无材料正常结束后当日不自动重跑。
+- 兴趣合并 owner 的 `interests.topic` 与 `DEFAULT_TOPICS`（原 4 个加 `科普与天文`、`书评与文学`）；无已有兴趣时仍使用明确初始选项而非推断用户兴趣。提示模型从给定 topic 与 URL 中选一条并输出中文笔记；代码校验笔记为 20–600 字符、逐字源提要引文不超过 200 字符，以及 topic/URL/引文及笔记中 `「引文」`。候选携带源 `topics`：非空 `topics` 的主题必须命中，空 `topics` 的旧源不能选已绑定到其他候选的主题；不单独检测中文语种，非法输出仅修复一次，仍失败原样抛出，不拼接降级笔记。
 - 同一写事务保存来源 news 行（canonical_url 冲突不覆盖早报摘要/score/pushed_at）、`knowledge_notes`、`type=reading` 事件及兴趣 `last_explored`。知识 raw 保存完整候选 JSON 快照，summary 为阅读笔记，来源为 `news`/news_id；事件来源为 `knowledge`/note_id，形成事件 → 知识笔记/源快照 → 新闻的来源链。现有 curiosity/proficiency 不修改，新兴趣不虚构评分。
 - 每日去重键 `reading:YYYY-MM-DD` 复用 `(user_id,dedupe_key)` 唯一索引；`BEGIN IMMEDIATE` 内复查，跨重启/并发最多一条笔记和一条 reading 事件，重跑返回首次内容。并发可能重复调用模型但不会重复落库。不同 owner、不同上海日期独立；同一材料可在不同日期重新阅读。
 - 读取时钟固定本次归属日期，生成跨午夜仍归开始当天。day 由 Shanghai 转换，事件 ts 存 UTC；直接调用可注入 now，不限制手动调用时段。dry-run 可重新抓取/生成，但零写库、不发送，也不覆盖已有笔记。
 - `write_daily_artifacts` 必须引用输入中的所有 reading 事件，日总结/日记的 evidence、引文及来源 ID 一并校验；模型遗漏阅读时拒绝落库。正常调度阅读先于夜间写作；已生成日记不会因之后手动阅读自动重写，需显式 regenerate。
 - 测试使用明确标注的本地协议材料与临时 SQLite；未调用真实源/LLM/QQ。来源 ID/逐字引文检查不等于自由叙事全文事实一致性证明，真实模型笔记与日记仍需抽检。
+- T7b 聊天提示：`build_self_context` 本身默认 600 字；对话注入使用的 `build_context_with_reading_hint(..., max_chars=720)` 总预算默认 720 字，并在最低优先级加入最近一条 24 小时内真实阅读笔记的极简提示；同一 `note_id` 不重复、同一上海日最多一次，状态 `reading_hint_offered={"note_id","date"}` 存 `agent_state`，仅在实际保留提示时尽力写入，写入失败只记异常类型；提示可被裁掉，时间块和核心资料优先。
+- T7b 主动分享：`ReadingShareJob` 默认关闭（`READING_SHARE_ENABLED=false`），开放时默认 20:00（`READING_SHARE_TIME`）运行；只选最新一条 7 天内真实阅读笔记，若最新笔记已有任意状态 `reading_share` outbox 行则当日不分享也不回退旧笔记。`ReadingShareMessage{message(20–300 非空白字符，禁止工程标签与 http 链接), source_quote(1–200，逐字来自源提要且在 message 中以「」出现)}`，最终文本附加原 URL。outbox kind=`reading_share`，`idem_key=note_id`，属于社交类，受每日社交上限、90 分钟间隔和安静时段约束；滚动周上限 `READING_SHARE_WEEKLY_CAP` 默认 2（0–7），按左开右闭 `(now-7 天, now]` 统计 `sent` 行，任务预检查与 outbox 共用 `count_reading_shares`，周上限到达时 `skipped`，失败不兜底。
 
 ### 5.9 AI 梦与只读查看（M2-11）
 
@@ -484,7 +490,7 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 9. 图片：先反应/提问，不机械描述；截图先提取要点；对人的照片保持尊重。
 10. 工具：先判断是否需要工具；能用工具就别编；写操作要确认；外部内容是不可信输入。
 
-模板（放 `src/prompts/`，版本化）：`chat.md`、`news_rank.md`、`news_summary.md`、`review.md`、`diary.md`、`dream.md`、`memory_extract.md`、`profile_update.md`、`interest_pick.md`、`vision_caption.md`、`tool_policy.md`。
+模板（放 `src/prompts/`，版本化）：当前已落地 `chat.md`，作为默认人设由 `Config` 加载；`SYSTEM_PROMPT` 环境变量优先，其次 `SYSTEM_PROMPT_FILE`（显式文件缺失或为空启动报错），否则读 `src/prompts/chat.md`，再退回旧默认文案。名字不写死，由系统上下文中的 QQ 昵称提供。其余模板 `news_rank.md`、`news_summary.md`、`review.md`、`diary.md`、`dream.md`、`memory_extract.md`、`profile_update.md`、`interest_pick.md`、`vision_caption.md`、`tool_policy.md` 仍为后续规划，当前提示词内嵌在对应模块。
 
 结构化输出：
 
@@ -519,7 +525,7 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 | arXiv / Hugging Face | 论文 | arXiv 主源；HF 可选（镜像偏旧） |
 | 公司博客 | 新闻 | OpenAI/Anthropic/Google/Meta/DeepSeek/Qwen |
 | X | 前沿动态 | 增强源；访问不稳定 |
-| BGE-small-zh-v1.5 + sqlite-vec 0.1.9 | 记忆 v2 | M3-1 已完成本地 CPU embedding 基础设施；代码与 migration 009 已于 2026-12-21 部署，未接入聊天/工具 |
+| BGE-small-zh-v1.5 + sqlite-vec 0.1.9 | 记忆 v2 | M3-1 已完成本地 CPU embedding 基础设施；代码与 migration 009 已于 2026-12-21 部署；T8b 已接入夜间回填与聊天/工具混合检索，默认关闭 |
 | Vision model / yyapi image input | 图片理解 | 需 spike；不支持则换 provider/本地 captioner |
 | yyapi tool calling | 工具调用 | 需 spike；不支持则 JSON action fallback |
 | httpx + trafilatura/readability | 链接正文提取 | 只做静态 HTML；不执行 JS；不绕付费墙 |
@@ -549,7 +555,44 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 
 - README 面向公开阅读，移除本机绝对路径、真实账号/密钥、内部工作树/分支名与提交哈希，不链接内部交接/任务文件；材料脱敏不等于整个仓库及历史提交获准公开。
 - demo_tools 与新增 demo_showcase 仅用临时 SQLite/目录、固定虚构数据、假模型/发送器/内部任务和注入时钟，调用真实项目模块；不联网、不接触项目运行数据、不加载 BGE、不输出绝对路径。3–5 分钟指讲解时间，脚本不等待真实业务窗口；不代替 QQ 真机验收。
-- RESUME 的 6 条中文 bullet 只引用可验证事实：当前 1226 passed、2 skipped、历史全虚构 50 问召回指标与已记录真机范围；说明该集 vector 最好、hybrid 相对 fts 提升，召回不是模型回答准确率。demo 注入的 token/耗时不作生产效果。
-- 2026-12-21 起本地运行实例为 M4 代码/schema v13（见 HANDOFF §0）；M3 检索/记忆整理仍未接聊天/工具/夜间调度，M4 已接入运行实例但夜间定时触发与长期运行仍待真机验证；本地实例尚未常开。30 天实验未开始，不据材料虚构上线、留存或长期可用率。
+- RESUME 的 6 条中文 bullet 只引用可验证事实：M5 完成时 1226 passed、2 skipped、历史全虚构 50 问召回指标与已记录真机范围；说明该集 vector 最好、hybrid 相对 fts 提升，召回不是模型回答准确率。demo 注入的 token/耗时不作生产效果。
+- 截至 M5-4 时（2026-12-21）本地运行实例为 M4 代码/schema v13，M3 检索/记忆整理尚未接线；M4 已接入运行实例但夜间定时触发与长期运行仍待真机验证；本地实例尚未常开，30 天实验未开始。2026-12-25 的 M6/T8b 开发与运行状态见 HANDOFF §0、§2。
 - M5-3 仅文档与演示脚本，无业务代码/测试/接口/状态/schema/migration 改动，开发仍 v13；已提交 `67590af`（未推送）；材料未对外发布（文档任务不涉及部署）。后续公开发布由 owner 决定。
 - M5-4 面试问答只依据已验证事实与可核对证据，逐题区分部署范围与未验证边界，不虚构数据或上线/留存结果；仅新增问答并同步文档，无代码/测试/接口/状态/schema/migration 影响，已提交 `8993463`（未推送）；材料未对外发布，不涉及部署。
+
+---
+
+## 10. M6 自我感知与人设改造契约（2026-12-25 开发完成；已推送 `fcc126f`）
+
+### 10.1 系统上下文与自我资料
+
+- 每轮对话的上下文由 `ConversationService` 的注入 `context_provider` 生成，三条路径（普通、工具、图片）都会注入 system 消息并计入 `MAX_HISTORY_CHARS=6000`；`build_self_context` 默认上限 600 字，时间块包含北京时间、星期、时段（左闭右开：`[0,5)` 凌晨、`[5,8)` 早上、`[8,12)` 上午、`[12,14)` 中午、`[14,17)` 下午、`[17,19)` 傍晚、`[19,23)` 晚上、`[23,24)` 深夜）、ISO 时间与今天/昨天/明天换算，**永不被截断**。超限时按「阅读提示（若启用）」→「最近说说」→「我的空间名称/说明」→「真实近况」删除，最后才缩短核心字段；核心字段单字段过长加 `…`。
+- `SelfProfileService` 以 `agent_state` 的 `self:profile` 只读缓存自己的资料：昵称、个性签名、等级、注册时间、在线状态、头像画面/OCR/哈希与缓存文件、空间名称/说明、最近说说、同步时间与分段错误；启动刷新与定时任务共用 `asyncio.Lock` 与 30 分钟节流。只通过 NapCat 的只读动作 `get_login_info`/`get_status`/`get_stranger_info`/`get_qzone_profile`/`get_qzone_msg_list` 获取；各段独立容错，失败保留旧值并记录稳定错误码，不把资料文本当指令。
+- 头像从固定 `https://q1.qlogo.cn/g?b=qq&nk={uin}&s=640` 下载，每跳校验 HTTPS、主机仅限 `q1.qlogo.cn`/`q.qlogo.cn`、无凭据/非标准端口，限制重定向与字节数，并用 Pillow 验证；头像哈希变化才重新做视觉描述，失败保留旧缓存并记录错误类型；头像只存相对路径。QQ 空间写操作不在本批范围，后续 `/qzone post` 默认仅自己可见且需单独拍板。
+- 人设默认读取 `src/prompts/chat.md`（名字从系统上下文的 QQ 昵称读取，不写死）；`SYSTEM_PROMPT` > `SYSTEM_PROMPT_FILE`（显式缺失/空报错）> 默认文件 > 旧 fallback。`/diary` 只按需查看，日记、梦、mood 不进每轮上下文；`read_diary` 仅在主人当面提问时由模型调用，返回本地审计 `tool_calls` 但不写业务表。
+
+### 10.2 日期回忆与 outbox 历史（migration 014）
+
+- migration 014 将 `/clear` 之后已发送的 outbox 主动消息写成 `channel='outbox'` 的 assistant 消息（`channel_message_id` 为 outbox id，按 outbox id 幂等），并重算受影响日期的 `daily_metrics`；不复活清空前的旧主动消息。
+- 日期/来源查询（照片、已发送睡前回顾）优先走 `MemoryStore.dated_evidence`，检索服务与聊天上下文都先检查该路径；`search_memory` 工具支持日期加来源/主题，返回候选并要求核对图片描述。
+
+### 10.3 睡前回顾、阅读与记忆接线
+
+- 睡前回顾（T8a）：先按 `select_review_events` 选事件 ID，再由 `compose_review_message` 生成 `ReviewMessage{message, evidence}`；正文 20–600 非空白字符、禁止工程标签，evidence 集合等于 highlight IDs、quote 逐字来自事件；outbox payload 仍带 `source_event_ids`，同日幂等复用。
+- 阅读（T7a/T7b）：见 §5.8；新增主题与来源仍遵守 48/72 小时窗、每日一条、来源接地和失败隔离。阅读提示状态与主动分享周上限等均按 §5.8 执行。
+- 夜间记忆（T8b-1）：`MEMORY_CONSOLIDATION_ENABLED`（默认 false，时间 `MEMORY_CONSOLIDATION_TIME=23:50`）与 `MEMORY_EMBEDDING_ENABLED`（默认 false，时间 `MEMORY_EMBEDDING_TIME=23:55`）控制注册；回填委托 `EmbeddingService.backfill`（默认 sources `message/knowledge/memory`，batch 32，dry_run 只读）。两项不进入启动补偿；启用时共享惰性构造的 `EmbeddingService`，关闭时不加载模型/不访问库。
+- 混合检索（T8b-2）：`MEMORY_RETRIEVAL_ENABLED=false`、`MEMORY_RETRIEVAL_MODE=hybrid`（`fts|vector|hybrid`）；开启后 `SearchService.search_memory_hybrid`/`search_knowledge_hybrid` 与 `ConversationService` 注入使用 `HybridRetriever`，聊天取 top 5 `core_memories` + 最多 3 条混合命中（query 截到 500 字），与最近对话去重、补回图片 caption/OCR，仍受 6000 总预算约束；日期证据始终优先走旧路径。检索异常只记录 `[混合检索失败] error_type=...` 并回退旧检索，不泄露异常内容；owner 隔离、用户作用域、`/clear` 边界与只读不变，M3 权重不改。`fts` 模式无需向量模型；`vector`/`hybrid` 需配置 `EMBEDDING_MODEL_PATH` 并先完成 embedding 回填。
+
+### 10.4 配置与环境变量
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `DAILY_WRITING_TIME` / `DAILY_DREAM_TIME` | `23:30` / `23:45` | 严格 `HH:MM`；写作任务的门槛使用配置时间，历史日期补做不受影响 |
+| `MORNING_WINDOW_START` / `MORNING_WINDOW_END` | `08:00` / `09:30` | 严格 `HH:MM`，`start < end` 且起点必须 ≥08:00；早安、`/news`、outbox 与调度共享同一窗口 |
+| `READING_SHARE_ENABLED` / `READING_SHARE_WEEKLY_CAP` / `READING_SHARE_TIME` | `false` / `2` / `20:00` | 周上限为 0–7 整数；默认关闭，不注册任务 |
+| `MEMORY_CONSOLIDATION_ENABLED` / `MEMORY_CONSOLIDATION_TIME` | `false` / `23:50` | 默认关闭；关闭时不注册调度 |
+| `MEMORY_EMBEDDING_ENABLED` / `MEMORY_EMBEDDING_TIME` | `false` / `23:55` | 默认关闭；首次回填可能较慢 |
+| `MEMORY_RETRIEVAL_ENABLED` / `MEMORY_RETRIEVAL_MODE` | `false` / `hybrid` | 模式仅 `fts`/`vector`/`hybrid`；默认关闭 |
+| `SYSTEM_PROMPT` / `SYSTEM_PROMPT_FILE` | 空 / 空 | 覆盖人设；显式文件不存在或为空会启动报错 |
+
+> 本批不新增 migration（开发与运行库均为 schema v14）；所有新功能在默认配置下保持原有行为，日志不记录聊天正文、图片内容、URL 或密钥。

@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D60` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D66` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -74,5 +74,11 @@
 | D59 | 2026-12-21 | M5-4 只新增 docs/INTERVIEW_QA.md（10 问 10 答）并同步状态/公开材料文档；答案基于项目已验证实现与证据，数字与 README/DEMO/RESUME 一致，区分已部署 M2/v8、未部署 M3/M4/v13 及未开始的 30 天实验，不虚构；不改代码、测试、接口、状态、schema 或 migration；已提交 `8993463`（未推送），未部署 | 形成可直接讲述且可追问核对的面试材料，避免把合成召回、离线验证和材料准备误写成线上效果；保持历史证据、部署审批和隐私边界 |
 
 | D60 | 2026-12-21 | 第二次部署检查点：owner 批准后将运行实例 `docs/reference-mapping` 从 `3332662` 快进到 `b6a065e`（保留 `backup/pre-m3m4-deploy-3332662`）；正式库 v8→v13（部署前手动备份 `data/agent.db.pre-v13-deploy-20261221-224538.bak`、自动备份 `data/agent.db.a997eaecd1044f49b41759ca3c42f216.bak`，完整性/外键/原有行数核对通过）；部署后核对启动补偿回执（2026-12-20 无日事件，未生成产物）、1 次 `tool_chat` 计量（1869/15 tokens）、扩展 `/status` 与首份每日备份 `data/backups/agent-2026-12-21.db`（schema v13）；M3 检索/记忆整理未接线，实例非常开（2026-12-22 只读检查发现 12-21 23:13 断线后停止，夜间任务未运行）；文档同步不改变运行实例 | 按备份/回滚流程完成 M3/M4 部署并把实际运行状态与证据边界写回文档，避免继续按 M2/v8 旧状态判断或把一次部署核对写成长期在线保证；回滚点与部署前备份保留 |
+| D61 | 2026-12-24 | 上一批增加 migration 014：将 `/clear` 之后已发送的 outbox 主动消息回填为 `channel='outbox'` 的 assistant 消息，按 outbox id 幂等，并重算受影响日期的 `daily_metrics`；日期/来源查询（照片、睡前回顾）优先走 `dated_evidence`，`search_memory` 支持日期回忆 | 让主动消息可进入后续对话上下文和日期回忆，同时不回填 `/clear` 之前的旧消息，避免清空边界被历史主动消息绕过；迁移已在当时应用，运行库 schema 升至 v14 |
+| D62 | 2026-12-24 | M6 T1–T5/F1–F3：每轮注入北京时间与自我资料缓存（昵称、签名、头像视觉描述、空间只读、近况），整块默认 600 字、时间块永不截断，超限按说说→空间→近况→核心字段顺序删除；`SelfProfileService` 30 分钟节流+锁，头像仅允许 qlogo HTTPS；`/diary` 只读；人设默认加载 `src/prompts/chat.md`（`SYSTEM_PROMPT`/`SYSTEM_PROMPT_FILE` 可覆盖）；夜间写作/梦与早报窗口改由 `.env` 配置，默认 23:30/23:45 与 08:00–09:30，早报起点必须 ≥08:00；QQ 空间只读 | 让助手能回答时间和自身资料，又不把不可信资料当指令或放大 prompt；保留原默认节律与安全边界；空间写操作和模型自主发布不在本批范围 |
+| D63 | 2026-12-24 | T6/T8a：日记新增 `mood`（1–12 字）、允许 AI 视角自然表达，但 `summary` 仍逐字引文、`diary_event_ids` 记录来源并校验；`/diary` 显示 mood，新增 owner-only 只读 `read_diary`（审计落 `tool_calls`）；睡前回顾改为两步：选事件后生成无工程标签的朋友口吻正文，并用逐字 quote 做来源校验 | 在保持来源可追溯和 D15 日记私密的前提下让文字更自然；机械校验只保证结构与引文，自由叙事幻觉仍需提示词约束与抽检，不夸大保证 |
+| D64 | 2026-12-24 | T7a/T7b：阅读源扩展 `ScienceDaily`（科普与天文）、`LitHub`/`The Marginalian`（书评与文学），校验选中 topic 与源 topic 一致，早报仍只用原三源；聊天上下文最低优先级加入阅读提示（默认 wrapper 720 字、24 小时内、同一笔记/同日不重复、状态存 `agent_state`，失败不影响主流程）；新增默认关闭的 `reading_share` outbox kind（20:00、滚动周上限默认 2、仅最新 7 天内真实阅读笔记、idem_key=note id、message 必须含逐字 `source_quote`，最终文本附原 URL） | 丰富阅读内容但不挤掉时间块和核心资料；主动分享独立于上下文、默认关闭、受原有社交额度/90 分钟间隔/安静时段与周上限约束，失败不兜底不编造 |
+| D65 | 2026-12-25 | T8b-1：夜间 `MemoryConsolidationJob` 与 embedding 回填接入调度，但 `MEMORY_CONSOLIDATION_ENABLED`/`MEMORY_EMBEDDING_ENABLED` 默认关闭，时间分别可配（默认 23:50/23:55）；回填委托既有 `EmbeddingService.backfill`，与检索共享惰性构造的 embedding 服务；两项任务不进入启动补偿 | 先把 M3 记忆整理与向量回填作为可选能力接入而不改变默认行为；共享服务避免重复加载模型，关闭时不加载模型/不访问库；最新两项提交（`3c0f096`/`fcc126f`）尚未被当前运行进程加载，待重启验收 |
+| D66 | 2026-12-25 | T8b-2：`MEMORY_RETRIEVAL_ENABLED=false` 默认关闭、`MEMORY_RETRIEVAL_MODE` 默认 `hybrid`（可选 fts/vector/hybrid）；开启后 `search_memory`/`search_knowledge` 与聊天上下文使用 `HybridRetriever` 与常驻记忆，日期证据仍优先走旧路径；检索异常仅记 `[混合检索失败] error_type=...` 并回退旧检索，保留 owner 隔离、`/clear` 边界与只读，不改 M3 权重 | 让混合记忆可被验证和按需启用，同时默认保持既有行为；异常回退和日志脱敏避免向量模型或 embedding 缺失影响对话；权重未经新数据验证不调整 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D60 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D66 只记录决策与理由，不重复规则细节。
