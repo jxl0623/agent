@@ -7,6 +7,8 @@ import sqlite3
 from pathlib import Path
 
 from src.core.memory import MemoryStore
+from src.core.metrics import utc_text
+from src.utils.logger import logger
 from src.storage.db import connect
 
 _MAX_CONTENT = 500
@@ -18,6 +20,7 @@ class MemoryHit:
     role: str
     content: str
     occurred_at: datetime
+    kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -65,8 +68,9 @@ def _phrase(value: str) -> str:
 
 
 class SearchService:
-    def __init__(self, db_path: Path | str):
+    def __init__(self, db_path: Path | str, *, retriever=None):
         self.db_path = Path(db_path)
+        self.retriever = retriever
 
     @staticmethod
     def _clear_after(con: sqlite3.Connection, user_id: str) -> int:
@@ -136,3 +140,67 @@ class SearchService:
                 )
                 for row in rows
             ]
+
+    async def search_memory_hybrid(self, user_id, query, limit, *, now=None) -> list[MemoryHit]:
+        query = _validate_search(query, limit)
+        now = now if now is not None else datetime.now(timezone.utc)
+        utc_text(now)
+        if not query or limit == 0:
+            return []
+        if self.retriever is None:
+            return self.search_memory(user_id, query, limit, now=now)
+        try:
+            with closing(connect(self.db_path)) as con:
+                cutoff = self._clear_after(con, user_id)
+                dated = MemoryStore(con).dated_evidence(str(user_id), query, limit, cutoff, now)
+            if dated is not None:
+                return self.search_memory(user_id, query, limit, now=now)
+            hits = await self.retriever.search(
+                str(user_id), query, limit, source_types=("message", "memory"),
+                layers=None, scope="user", now=now,
+            )
+            result = []
+            with closing(connect(self.db_path)) as con:
+                cutoff = self._clear_after(con, user_id)
+                store = MemoryStore(con)
+                for hit in hits:
+                    if hit.source_type == "message":
+                        message = store.get_message(str(user_id), hit.source_id, after_id=cutoff)
+                        if message is None:
+                            continue
+                        result.append(MemoryHit(
+                            source=f"message:{message.id}", role=message.role,
+                            content=_truncate(store.context_content(message)), occurred_at=_as_utc(message.ts),
+                        ))
+                    elif hit.source_type == "memory":
+                        result.append(MemoryHit(
+                            source=f"memory:{hit.source_id}", role=hit.kind or "memory", kind=hit.kind,
+                            content=_truncate(hit.content), occurred_at=_as_utc(hit.occurred_at),
+                        ))
+                    if len(result) >= limit:
+                        break
+            return result
+        except Exception as exc:
+            logger.warning("[混合检索失败] error_type={}", type(exc).__name__)
+            return self.search_memory(user_id, query, limit, now=now)
+
+    async def search_knowledge_hybrid(self, user_id, query, limit, *, now=None) -> list[KnowledgeHit]:
+        query = _validate_search(query, limit)
+        now = now if now is not None else datetime.now(timezone.utc)
+        utc_text(now)
+        if not query or limit == 0:
+            return []
+        if self.retriever is None:
+            return self.search_knowledge(user_id, query, limit)
+        try:
+            hits = await self.retriever.search(
+                str(user_id), query, limit, source_types=("knowledge",),
+                layers=("archive",), scope="user", now=now,
+            )
+            return [KnowledgeHit(
+                source=f"knowledge:{hit.source_id}", topic=hit.topic, content=_truncate(hit.content),
+                created_at=_as_utc(hit.occurred_at), source_type=hit.origin_type, source_id=hit.origin_id,
+            ) for hit in hits[:limit]]
+        except Exception as exc:
+            logger.warning("[混合检索失败] error_type={}", type(exc).__name__)
+            return self.search_knowledge(user_id, query, limit)

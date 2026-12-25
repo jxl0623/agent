@@ -109,7 +109,8 @@ def test_startup_night_crons_status_and_compensation_boundary(bot_module, monkey
 
 
 @pytest.mark.parametrize('enabled', [False, True])
-def test_main_embedding_construction_is_conditional_and_provider_stays_lazy(tmp_path, monkeypatch, enabled):
+@pytest.mark.parametrize('retrieval,mode', [(False, 'hybrid'), (True, 'fts'), (True, 'vector'), (True, 'hybrid')])
+def test_main_embedding_construction_is_conditional_and_provider_stays_lazy(tmp_path, monkeypatch, enabled, retrieval, mode):
     import src.core.embedding_service as service_module
     import src.providers.embeddings as provider_module
     tree = ast.parse((Path(__file__).resolve().parents[2] / 'bot_main.py').read_text(encoding='utf-8'))
@@ -117,32 +118,58 @@ def test_main_embedding_construction_is_conditional_and_provider_stays_lazy(tmp_
                 and ast.unparse(node.test) == "__name__ == '__main__'")
     assignment = next(node for node in main.body if isinstance(node, ast.Assign)
                       and any(isinstance(target, ast.Name) and target.id == 'memory_consolidation_job' for target in node.targets))
-    guard = next(node for node in main.body if isinstance(node, ast.If)
-                 and ast.unparse(node.test) == 'config.memory_embedding_enabled')
+    start = main.body.index(assignment)
+    end = next(i for i, node in enumerate(main.body) if isinstance(node, ast.Assign)
+               and any(isinstance(t, ast.Name) and t.id == 'tool_provider' for t in node.targets))
+    wiring = main.body[start:end]
     provider_factory = Mock(wraps=provider_module.LocalBGEEmbeddingProvider)
     monkeypatch.setattr(provider_module.LocalBGEEmbeddingProvider, '_load_model', Mock(side_effect=AssertionError('model load')))
     monkeypatch.setattr(provider_module, 'LocalBGEEmbeddingProvider', provider_factory)
     service_factory = Mock(return_value=object())
     monkeypatch.setattr(service_module, 'EmbeddingService', service_factory)
-    consolidate_factory, job_factory = Mock(), Mock()
+    consolidate_factory, job_factory, retriever_factory = Mock(), Mock(), Mock()
     db_path, model_path, llm = tmp_path / 'unused.db', tmp_path / 'missing-model', object()
     namespace = dict(DEFAULT_DB=db_path, json_llm=llm,
                      config=SimpleNamespace(owner_qq='owner', memory_consolidation_time=time(23, 10),
-                                            memory_embedding_enabled=enabled, embedding_model_path=model_path),
+                                            memory_embedding_enabled=enabled, embedding_model_path=model_path,
+                                            memory_retrieval_enabled=retrieval, memory_retrieval_mode=mode),
                      MemoryConsolidationJob=consolidate_factory, MemoryEmbeddingJob=job_factory,
-                     memory_embedding_job=None)
-    exec(compile(ast.Module(body=[assignment, guard], type_ignores=[]), '<night-main>', 'exec'), namespace)
+                     HybridRetriever=retriever_factory, memory_embedding_job=None, memory_retriever=None)
+    exec(compile(ast.Module(body=wiring, type_ignores=[]), '<night-main>', 'exec'), namespace)
     consolidate_factory.assert_called_once_with(db_path, 'owner', llm, consolidation_time=time(23, 10))
-    if enabled:
+    if enabled or (retrieval and mode != 'fts'):
         provider_factory.assert_called_once_with(model_path)
         provider = service_factory.call_args.args[1]
         assert provider._model is None and provider._tokenizer is None
         provider._load_model.assert_not_called()
         service_factory.assert_called_once_with(db_path, provider)
-        job_factory.assert_called_once_with(db_path, 'owner', service_factory.return_value)
     else:
         provider_factory.assert_not_called()
         service_factory.assert_not_called()
+    if enabled:
+        job_factory.assert_called_once_with(db_path, 'owner', service_factory.return_value)
+    else:
         job_factory.assert_not_called()
         assert namespace['memory_embedding_job'] is None
+    if retrieval:
+        retriever_factory.assert_called_once_with(
+            db_path, None if mode == 'fts' else service_factory.return_value, mode=mode,
+        )
+        assert namespace['memory_retriever'] is retriever_factory.return_value
+    else:
+        retriever_factory.assert_not_called()
+        assert namespace['memory_retriever'] is None
     assert list(tmp_path.iterdir()) == []
+
+    calls = {target.id: node.value for node in main.body if isinstance(node, ast.Assign)
+             for target in node.targets if isinstance(target, ast.Name)
+             and target.id in {'tool_loop', 'conversation_service'}}
+    loop, conversation = Mock(), Mock()
+    namespace.update(build_tool_loop=loop, ConversationService=conversation, outbox_service=object(),
+                     tool_provider=object(), llm_client=Mock())
+    namespace['config'].conversation = SimpleNamespace(max_history_turns=4)
+    selected = [node for node in main.body if isinstance(node, ast.Assign)
+                and any(isinstance(t, ast.Name) and t.id in calls for t in node.targets)]
+    exec(compile(ast.Module(body=selected, type_ignores=[]), '<retrieval-wiring>', 'exec'), namespace)
+    assert loop.call_args.kwargs['memory_retriever'] is namespace['memory_retriever']
+    assert conversation.call_args.kwargs['hybrid_retriever'] is namespace['memory_retriever']

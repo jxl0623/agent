@@ -19,6 +19,7 @@ from src.config import config
 from src.llm.client import LLMError, llm_client
 from src.core.conversation import ConversationService, MAX_INPUT_CHARS
 from src.core.memory import DuplicateMessage
+from src.core.hybrid_retrieval import HybridRetriever
 from src.core.metrics import SHANGHAI, utc_text
 from src.core.status import StatusService
 from src.core.scheduler import DailyWindow, SchedulerService
@@ -68,6 +69,7 @@ reading_job = None
 reading_share_job = None
 memory_consolidation_job = None
 memory_embedding_job = None
+memory_retriever = None
 dream_job = None
 backup_job = None
 dream_commands = None
@@ -349,22 +351,28 @@ if __name__ == "__main__":
     memory_consolidation_job = MemoryConsolidationJob(
         DEFAULT_DB, config.owner_qq, json_llm, consolidation_time=config.memory_consolidation_time,
     )
-    if config.memory_embedding_enabled:
+    if config.memory_embedding_enabled or (config.memory_retrieval_enabled and config.memory_retrieval_mode != 'fts'):
         from src.core.embedding_service import EmbeddingService
         from src.providers.embeddings import LocalBGEEmbeddingProvider
 
         embedding_service = EmbeddingService(
             DEFAULT_DB, LocalBGEEmbeddingProvider(config.embedding_model_path),
         )
+    if config.memory_embedding_enabled:
         memory_embedding_job = MemoryEmbeddingJob(DEFAULT_DB, config.owner_qq, embedding_service)
+    if config.memory_retrieval_enabled:
+        retriever_embedder = None if config.memory_retrieval_mode == 'fts' else embedding_service
+        memory_retriever = HybridRetriever(DEFAULT_DB, retriever_embedder, mode=config.memory_retrieval_mode)
     tool_provider = OpenAIToolProvider(llm_client.client, config.openai.model, usage=usage_recorder)
     tool_loop = build_tool_loop(
         DEFAULT_DB, outbox=outbox_service, json_llm=json_llm, provider=tool_provider,
+        memory_retriever=memory_retriever,
     )
     conversation_service = ConversationService(
         DEFAULT_DB, llm_client, config.conversation.max_history_turns,
         tool_loop=tool_loop, tool_system_prompt=llm_client.build_system_prompt(tool_mode=True),
         context_provider=lambda user_id, now: build_context_with_reading_hint(DEFAULT_DB, user_id, now),
+        hybrid_retriever=memory_retriever,
     )
     morning_job = MorningNewsJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service, window=morning_window)
     bedtime_job = BedtimeReviewJob(DEFAULT_DB, config.owner_qq, json_llm, outbox_service)

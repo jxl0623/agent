@@ -98,6 +98,13 @@ class MemoryStore:
         ).fetchone()
         return self._message(row) if row is not None else None
 
+    def get_message(self, user_id: str, message_id: int, *, after_id: int = 0) -> Message | None:
+        row = self.con.execute(
+            _SELECT + " WHERE u.qq=? AND m.id=? AND m.id>? AND m.role IN ('user','assistant')",
+            (str(user_id), message_id, after_id),
+        ).fetchone()
+        return self._message(row) if row is not None else None
+
     def add_message(
         self, user_id: str, role: str, content: str, ts: datetime,
         meta: dict[str, Any] | None = None, channel: str = "qq",

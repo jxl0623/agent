@@ -32,7 +32,7 @@ def _format_time(value) -> str:
 
 def build_spec(service: SearchService) -> ToolSpec:
     async def handler(context: ToolContext, arguments: SearchKnowledgeArgs) -> ToolResult:
-        hits = service.search_knowledge(context.user_id, arguments.query, arguments.limit)
+        hits = await service.search_knowledge_hybrid(context.user_id, arguments.query, arguments.limit, now=context.now)
         if not hits:
             return ToolResult("没有找到相关知识笔记。")
         lines = []

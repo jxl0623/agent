@@ -97,6 +97,12 @@ class Config:
             os.getenv('MEMORY_EMBEDDING_ENABLED', 'false')
         )
         self.memory_embedding_time = _time_setting('MEMORY_EMBEDDING_TIME', '23:55')
+        self.memory_retrieval_enabled = TypeAdapter(bool).validate_python(
+            os.getenv('MEMORY_RETRIEVAL_ENABLED', 'false')
+        )
+        self.memory_retrieval_mode = os.getenv('MEMORY_RETRIEVAL_MODE', 'hybrid').strip()
+        if self.memory_retrieval_mode not in ('fts', 'vector', 'hybrid'):
+            raise ValueError('MEMORY_RETRIEVAL_MODE must be fts, vector or hybrid')
 
         default_media_root = ROOT_DIR / 'napcat_manual' / 'napcat' / 'cache'
         configured_roots = tuple(

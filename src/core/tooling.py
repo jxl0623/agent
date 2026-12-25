@@ -18,9 +18,9 @@ from src.tools import search_knowledge, search_memory, summarize_url
 
 def build_tool_registry(
     db_path: Path | str, *, outbox: OutboxService, json_llm: JsonLLMProvider,
-    fetcher: WebFetcher | None = None,
+    fetcher: WebFetcher | None = None, memory_retriever=None,
 ) -> ToolRegistry:
-    search = SearchService(db_path)
+    search = SearchService(db_path, retriever=memory_retriever)
     registry = ToolRegistry()
     for spec in (
         memo_create.build_spec(MemoStore(db_path)),
@@ -39,10 +39,11 @@ def build_tool_registry(
 
 def build_tool_loop(
     db_path: Path | str, *, outbox, json_llm, provider: ToolCallingProvider,
-    clock=None, fetcher=None,
+    clock=None, fetcher=None, memory_retriever=None,
 ) -> ToolLoop:
     return ToolLoop(
-        build_tool_registry(db_path, outbox=outbox, json_llm=json_llm, fetcher=fetcher),
+        build_tool_registry(db_path, outbox=outbox, json_llm=json_llm, fetcher=fetcher,
+                            memory_retriever=memory_retriever),
         provider, ToolAuditStore(db_path), max_rounds=5, clock=clock,
         event_recorder=ToolEventRecorder(db_path).record,
     )
