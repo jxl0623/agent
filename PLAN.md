@@ -5,10 +5,10 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | v2.2 |
+| 版本 | v2.3 |
 | 更新 | 2026-12-25 |
-| 当前里程碑 | **M1～M4 已部署；M6 自我感知与 T1–T8b 开发完成并推送（`fcc126f`，全量 1848 passed、2 skipped，运行库/开发 schema v14）；运行中进程尚未加载 `3c0f096`/`fcc126f`（均默认关闭）；M5-3～M5-4 材料已完成；M5-1 `[!]` 等待主机，30 天实验未开始** |
-| 当前第一优先 | **内部文档已同步（PLAN/HANDOFF/DESIGN/DECISIONS/SELF_AWARENESS_PLAN）；待 owner 批准重启 bot、调整宿舍 `.env` 并做真机验收；`/qzone post` 未开始、需单独设计；M5-1 继续 `[!]` 等待常开主机，30 天实验未开始** |
+| 当前里程碑 | **M1～M4 已部署；M6 自我感知与 T1–T8b、owner 专用 `/qzone post` 开发完成（最新 HEAD `102a8c5`，全量 1925 passed、2 skipped，运行库/开发 schema v14；本地比远端 `fcc126f` 多 2 个提交待 push）；运行中进程尚未加载 `3c0f096`/`fcc126f`/`102a8c5`；M5-3～M5-4 材料已完成；M5-1 `[!]` 等待主机，30 天实验未开始** |
+| 当前第一优先 | **内部文档已同步（PLAN/HANDOFF/DESIGN/DECISIONS/SELF_AWARENESS_PLAN）；待 owner 明确批准 push 2 个提交、重启 bot、调整宿舍 `.env` 并做真机验收（含 `/qzone post --dry-run` 与实际发表）；M5-1 继续 `[!]` 等待常开主机，30 天实验未开始** |
 | 事实来源 | 任务/顺序/验收：本文档；现状：HANDOFF；设计：DESIGN；决策：DECISIONS |
 
 状态标记：`[ ]` 未开始 · `[~]` 进行中 · `[x]` 已完成 · `[!]` 阻塞。
@@ -25,7 +25,7 @@
 
 ## 0. 当前里程碑目标
 
-**M1～M4 已部署到本地运行实例（2026-12-21，运行实例代码 `b6a065e`）；M6 自我感知与人设改造（T1–T5、F1–F3、T6、T8a、T7a、T7b、T8b）已全部实现并提交（`8678483`–`fcc126f`），已推送 `docs/reference-mapping`，全量离线测试 1848 passed、2 skipped。** 运行库与开发均为 schema v14（migration 014 已在上一批应用）；运行中 bot 进程启动于 2026-12-25 11:38，尚未加载之后的 `3c0f096`/`fcc126f`（两项均默认关闭，行为不变）。M5-3～M5-4 材料已完成、未对外发布。内部文档已同步；重启加载、宿舍 `.env` 调整与真机验收待 owner 批准。M5-1 继续 `[!]` 等待常开主机，30 天实验未开始。
+**M1～M4 已部署到本地运行实例（2026-12-21，运行实例代码 `b6a065e`）；M6 自我感知与人设改造（T1–T5、F1–F3、T6、T8a、T7a、T7b、T8b）与 owner 专用 `/qzone post` 已全部实现并提交（`8678483`–`fcc126f`、`102a8c5`；`fcc126f` 已推送，`301d22e`/`102a8c5` 待 push），全量离线测试 1925 passed、2 skipped。** 运行库与开发均为 schema v14（migration 014 已在上一批应用）；运行中 bot 进程启动于 2026-12-25 11:38，尚未加载之后的 `3c0f096`/`fcc126f`/`102a8c5`（T8b 两项默认关闭；`/qzone post` 尚未加载）。M5-3～M5-4 材料已完成、未对外发布。内部文档已同步；push、重启加载、宿舍 `.env` 调整与真机验收待 owner 明确批准。M5-1 继续 `[!]` 等待常开主机，30 天实验未开始。
 
 **历史记录（M1/M2 验收与 2026-12-19 部署检查点；以下不是当前阶段描述）**：
 
@@ -162,8 +162,9 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 - T1–T5（时间/自我上下文、QQ 资料/头像/空间只读缓存、`/diary`、人设 `src/prompts/chat.md`）与 F1–F3（截断顺序、夜间定时、早报窗口配置）已提交：`8678483`、`043a030`、`294a757`。
 - T6 日记 mood/`read_diary`：`fdb0524`；T8a 睡前回顾自然文案：`56e31f4`；T7a 阅读源与主题扩展：`984704c`；T7b-1 阅读提示：`c833656`；T7b-2 主动阅读分享：`5f0445e`；T8b-1 夜间记忆整理与 embedding 回填：`3c0f096`；T8b-2 混合记忆检索接入聊天/工具：`fcc126f`。
-- 状态：离线全量 1848 passed、2 skipped；`fcc126f` 已推送；运行库/开发 schema v14；内部文档同步完成（2026-12-25）。`READING_SHARE_ENABLED`、`MEMORY_CONSOLIDATION_ENABLED`、`MEMORY_EMBEDDING_ENABLED`、`MEMORY_RETRIEVAL_ENABLED` 默认关闭。
-- 待办（需 owner 批准）：重启 bot 加载最新代码、按宿舍作息调整 `.env`（如 `DAILY_WRITING_TIME=22:45`、`DAILY_DREAM_TIME=23:00`，早报窗口起点不得早于 08:00）、真机验收；`/qzone post` 仍未开始。
+- QQ 空间发表：owner-only `/qzone post [--dry-run] [--private|--friends|--public] <正文>` 已完成并提交 `102a8c5`（默认 `ugc_right=64` 仅自己可见，支持权限选择与 dry-run，复用命令收据，失败/超时结果未知不自动重试，不提供模型发布工具）；新增 77 项离线测试，全量 1925 passed、2 skipped；尚未被运行进程加载、未实际发表。
+- 状态：离线全量 1925 passed、2 skipped；`fcc126f` 已推送，`301d22e`（文档同步）/`102a8c5`（`/qzone post`）待 push；运行库/开发 schema v14；内部文档同步完成（2026-12-25）。`READING_SHARE_ENABLED`、`MEMORY_CONSOLIDATION_ENABLED`、`MEMORY_EMBEDDING_ENABLED`、`MEMORY_RETRIEVAL_ENABLED` 默认关闭。
+- 待办（需 owner 明确批准）：push 2 个本地提交、重启 bot 加载最新代码、按宿舍作息调整 `.env`（如 `DAILY_WRITING_TIME=22:45`、`DAILY_DREAM_TIME=23:00`，早报窗口起点不得早于 08:00）、真机验收（含 `/qzone post --dry-run` 与实际发表）。
 
 ---
 
@@ -171,7 +172,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 | 阻塞/风险 | 影响 | 当前应对 | 需要谁 |
 |---|---|---|---|
-| 部分真机验收未覆盖；M6/T8b 待重启验收 | 运行库/开发 schema v14；运行中 bot 进程启动于 2026-12-25 11:38，尚未加载 `3c0f096`/`fcc126f`（均默认关闭）；M6 新功能及夜间定时、早报窗口内触发、T7/T8b 尚缺完整真机验收；历史遗留的图片 URL、M4 300 秒回收/7 天保留/正式恢复仍缺真机记录 | 经 owner 批准后重启 bot 并记录结果；T8b 保持默认关闭，先验收默认路径；不自动开始 M5 或新迁移 | owner/AI |
+| 部分真机验收未覆盖；M6/T8b/`/qzone post` 待重启验收 | 运行库/开发 schema v14；最新 HEAD `102a8c5`，本地比远端 `fcc126f` 多 2 个提交待 push；运行中 bot 进程启动于 2026-12-25 11:38，尚未加载 `3c0f096`/`fcc126f`/`102a8c5`（T8b 两项默认关闭；`/qzone post` 未加载）；M6 新功能、`/qzone post`、夜间定时、早报窗口内触发、T7/T8b 尚缺完整真机验收；历史遗留的图片 URL、M4 300 秒回收/7 天保留/正式恢复仍缺真机记录 | 经 owner 明确批准后 push、重启 bot 并记录结果；`/qzone post` 先 dry-run 再决定实际发表；T8b 保持默认关闭，先验收默认路径；不自动开始 M5 或新迁移 | owner/AI |
 | 正式库尚无完整 10 问样本 | 不能把正式库分数等同完整样本库验收 | 受控样本库已验收；正式库只读评测、尊重清空边界，两种结果分开记录 | owner/AI |
 | 真机环境非常驻 | 无法保证定时触发与长期复验；2026-12-25 只读检查时 bot 与 NapCat 在线（bot 进程启动于 11:38），但此前存在断线停跑记录 | 保持单实例、记录启动与断线时间；常开部署属 M5-1 | owner |
 | LLM 上游失败的历史风险（2026-11-25：503） | 当次对话失败，成功消息计数真机验证仍待补足；不代表当前上游持续故障 | 保留 LLMError 兜底，由 owner 按需复验；未经指示不更换模型或凭据 | owner/上游 |
@@ -180,7 +181,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 | `webui_token` 与 NapCat 不一致 | WebUI 登录失败（不影响 WS） | 修正 `config.yaml` 或 NapCat `webui.json` | owner |
 | 2026-12-19 已部署 | 运行分支 `docs/reference-mapping` 快进到 `beb3380`；旧版本保留本地分支 `backup/pre-m2.7-deploy-130aed9`（`130aed9`）；正式库已迁移 v8 | 历史记录；回滚到该点见 HANDOFF §0 | owner |
 | 2026-12-21 已部署 | 运行分支 `docs/reference-mapping` 快进到 `b6a065e`；旧版本保留本地分支 `backup/pre-m3m4-deploy-3332662`（`3332662`）；正式库 v8→v13，部署前手动备份 `data/agent.db.pre-v13-deploy-20261221-224538.bak`，迁移自动备份 `agent.db.a997eaecd1044f49b41759ca3c42f216.bak` | 回滚到部署前：停 bot 后用部署前备份覆盖正式库并删除 `-wal`/`-shm`，再 `git reset --hard backup/pre-m3m4-deploy-3332662`；会丢失部署后新增消息/回执/用量等数据；后续迁移/合并/恢复仍需 owner 批准 | owner |
-| M3 已接线但默认关闭；M4 部署后验收有限 | T8b 已把记忆整理、embedding 回填和混合检索接入，但 `MEMORY_CONSOLIDATION_ENABLED`/`MEMORY_EMBEDDING_ENABLED`/`MEMORY_RETRIEVAL_ENABLED` 默认关闭，`memory_items` 仍为空、`memory_retrieval_mode` 默认 hybrid；M4 夜间定时触发、300 秒回收、7 天保留与正式恢复无真机记录；离线通过不代表线上保障 | 全量 1848 passed、2 skipped；开启前先跑 embedding 回填与离线/临时库核对，后续真机验证由 owner 决定；不把一次核对写成长期运行结论 | owner/AI |
+| M3 已接线但默认关闭；M4 部署后验收有限 | T8b 已把记忆整理、embedding 回填和混合检索接入，但 `MEMORY_CONSOLIDATION_ENABLED`/`MEMORY_EMBEDDING_ENABLED`/`MEMORY_RETRIEVAL_ENABLED` 默认关闭，`memory_items` 仍为空、`memory_retrieval_mode` 默认 hybrid；M4 夜间定时触发、300 秒回收、7 天保留与正式恢复无真机记录；离线通过不代表线上保障 | 全量 1925 passed、2 skipped；开启前先跑 embedding 回填与离线/临时库核对，后续真机验证由 owner 决定；不把一次核对写成长期运行结论 | owner/AI |
 | QQ 风控/封号 | 机器人离线 | 低频主动、安静时段、不公开账号、小号测试 | owner |
 
 ---
@@ -189,7 +190,7 @@ M0-1 调度、M0-2 SQLite + FTS5、M0-3 结构化 JSON、M0-4 新闻源 4 个 sp
 
 以下现在**绝对不做**；解冻条件写在括号里。
 
-- 合并或部署（2026-12-19、2026-12-21 已完成两次 owner 明确批准的部署；2026-12-25 已完成开发与推送，但最新代码尚未走 owner 批准的部署/重启，后续合并/迁移/部署/重启仍须逐次 owner 明确批准并先备份，见 HANDOFF 部署记录）。
+- 合并或部署（2026-12-19、2026-12-21 已完成两次 owner 明确批准的部署；2026-12-25 已完成开发，最新 2 个本地提交 `301d22e`/`102a8c5` 待 push，最新代码尚未走 owner 批准的部署/重启，后续合并/迁移/部署/重启仍须逐次 owner 明确批准并先备份，见 HANDOFF 部署记录）。
 - 常开部署 / VPS / 30 天实验（等 owner 提供常开主机；M5-1）。
 - 独立 App、多用户、群聊 AI、语音、表情包、文件、出站图片、图像生成。
 - 工具 v2：shell、任意文件写、浏览器、代码执行（必须先有沙箱 + 审批）。

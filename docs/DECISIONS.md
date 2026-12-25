@@ -2,7 +2,7 @@
 
 > 决策的唯一事实源：记录**定了什么、为什么**。现状见 [`../HANDOFF.md`](../HANDOFF.md)，任务见 [`../PLAN.md`](../PLAN.md)，设计细节见 [`DESIGN.md`](DESIGN.md)。
 >
-> 编号 `D01–D66` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
+> 编号 `D01–D67` 供 HANDOFF §5 索引；新增决策追加编号，不重排历史。
 
 | # | 日期 | 决策 | 理由 |
 |---|---|---|---|
@@ -80,5 +80,6 @@
 | D64 | 2026-12-24 | T7a/T7b：阅读源扩展 `ScienceDaily`（科普与天文）、`LitHub`/`The Marginalian`（书评与文学），校验选中 topic 与源 topic 一致，早报仍只用原三源；聊天上下文最低优先级加入阅读提示（默认 wrapper 720 字、24 小时内、同一笔记/同日不重复、状态存 `agent_state`，失败不影响主流程）；新增默认关闭的 `reading_share` outbox kind（20:00、滚动周上限默认 2、仅最新 7 天内真实阅读笔记、idem_key=note id、message 必须含逐字 `source_quote`，最终文本附原 URL） | 丰富阅读内容但不挤掉时间块和核心资料；主动分享独立于上下文、默认关闭、受原有社交额度/90 分钟间隔/安静时段与周上限约束，失败不兜底不编造 |
 | D65 | 2026-12-25 | T8b-1：夜间 `MemoryConsolidationJob` 与 embedding 回填接入调度，但 `MEMORY_CONSOLIDATION_ENABLED`/`MEMORY_EMBEDDING_ENABLED` 默认关闭，时间分别可配（默认 23:50/23:55）；回填委托既有 `EmbeddingService.backfill`，与检索共享惰性构造的 embedding 服务；两项任务不进入启动补偿 | 先把 M3 记忆整理与向量回填作为可选能力接入而不改变默认行为；共享服务避免重复加载模型，关闭时不加载模型/不访问库；最新两项提交（`3c0f096`/`fcc126f`）尚未被当前运行进程加载，待重启验收 |
 | D66 | 2026-12-25 | T8b-2：`MEMORY_RETRIEVAL_ENABLED=false` 默认关闭、`MEMORY_RETRIEVAL_MODE` 默认 `hybrid`（可选 fts/vector/hybrid）；开启后 `search_memory`/`search_knowledge` 与聊天上下文使用 `HybridRetriever` 与常驻记忆，日期证据仍优先走旧路径；检索异常仅记 `[混合检索失败] error_type=...` 并回退旧检索，保留 owner 隔离、`/clear` 边界与只读，不改 M3 权重 | 让混合记忆可被验证和按需启用，同时默认保持既有行为；异常回退和日志脱敏避免向量模型或 embedding 缺失影响对话；权重未经新数据验证不调整 |
+| D67 | 2026-12-25 | 新增 owner-only `/qzone post [--dry-run] [--private\|--friends\|--public] <正文>`：默认 `ugc_right=64`（仅自己可见），权限只允许 64/4/1；正文上限 2000 字，仅去首尾空白并保留换行与内部空格；选项只在正文前解析；复用命令收据防重；网关单次调用 `send_qzone_msg`、8 秒超时，失败或超时包装为脱敏错误且绝不自动重试，提示结果未知需手动检查空间；不提供模型发布工具，不新增 migration/依赖 | 提供 owner 明确授权的空间发表能力，同时用默认仅自己可见、dry-run 预览和显式权限选项控制误发风险；发送超时结果无法确定，自动重试可能重复发表，因此宁可让用户先检查再重发；正文以纯文本保留格式，命令收据保证重投递不重复发 |
 
-> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D66 只记录决策与理由，不重复规则细节。
+> 主动消息/outbox 的完整规则见 [`../HANDOFF.md`](../HANDOFF.md) §4；D29、D31–D67 只记录决策与理由，不重复规则细节。

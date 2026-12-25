@@ -44,6 +44,7 @@
 | `/news` | 手动触发早报 |
 | `/diary [date]` | 查看日记 |
 | `/dream [date]` | 查看梦 |
+| `/qzone post [--dry-run] [--private\|--friends\|--public] <正文>` | 发表 QQ 空间说说（仅 owner；默认仅自己可见） |
 | `/simulate morning\|night` | 手动触发定时任务（dry-run 支持） |
 | `/memo ...` | 备忘（P1） |
 
@@ -562,13 +563,13 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 
 ---
 
-## 10. M6 自我感知与人设改造契约（2026-12-25 开发完成；已推送 `fcc126f`）
+## 10. M6 自我感知与人设改造与 QQ 空间发表契约（2026-12-25 开发完成；`fcc126f` 已推送，`102a8c5` 待 push）
 
 ### 10.1 系统上下文与自我资料
 
 - 每轮对话的上下文由 `ConversationService` 的注入 `context_provider` 生成，三条路径（普通、工具、图片）都会注入 system 消息并计入 `MAX_HISTORY_CHARS=6000`；`build_self_context` 默认上限 600 字，时间块包含北京时间、星期、时段（左闭右开：`[0,5)` 凌晨、`[5,8)` 早上、`[8,12)` 上午、`[12,14)` 中午、`[14,17)` 下午、`[17,19)` 傍晚、`[19,23)` 晚上、`[23,24)` 深夜）、ISO 时间与今天/昨天/明天换算，**永不被截断**。超限时按「阅读提示（若启用）」→「最近说说」→「我的空间名称/说明」→「真实近况」删除，最后才缩短核心字段；核心字段单字段过长加 `…`。
 - `SelfProfileService` 以 `agent_state` 的 `self:profile` 只读缓存自己的资料：昵称、个性签名、等级、注册时间、在线状态、头像画面/OCR/哈希与缓存文件、空间名称/说明、最近说说、同步时间与分段错误；启动刷新与定时任务共用 `asyncio.Lock` 与 30 分钟节流。只通过 NapCat 的只读动作 `get_login_info`/`get_status`/`get_stranger_info`/`get_qzone_profile`/`get_qzone_msg_list` 获取；各段独立容错，失败保留旧值并记录稳定错误码，不把资料文本当指令。
-- 头像从固定 `https://q1.qlogo.cn/g?b=qq&nk={uin}&s=640` 下载，每跳校验 HTTPS、主机仅限 `q1.qlogo.cn`/`q.qlogo.cn`、无凭据/非标准端口，限制重定向与字节数，并用 Pillow 验证；头像哈希变化才重新做视觉描述，失败保留旧缓存并记录错误类型；头像只存相对路径。QQ 空间写操作不在本批范围，后续 `/qzone post` 默认仅自己可见且需单独拍板。
+- 头像从固定 `https://q1.qlogo.cn/g?b=qq&nk={uin}&s=640` 下载，每跳校验 HTTPS、主机仅限 `q1.qlogo.cn`/`q.qlogo.cn`、无凭据/非标准端口，限制重定向与字节数，并用 Pillow 验证；头像哈希变化才重新做视觉描述，失败保留旧缓存并记录错误类型；头像只存相对路径。T1–T5 期间 QQ 空间只读；owner 命令 `/qzone post` 的发表契约见 §10.5。
 - 人设默认读取 `src/prompts/chat.md`（名字从系统上下文的 QQ 昵称读取，不写死）；`SYSTEM_PROMPT` > `SYSTEM_PROMPT_FILE`（显式缺失/空报错）> 默认文件 > 旧 fallback。`/diary` 只按需查看，日记、梦、mood 不进每轮上下文；`read_diary` 仅在主人当面提问时由模型调用，返回本地审计 `tool_calls` 但不写业务表。
 
 ### 10.2 日期回忆与 outbox 历史（migration 014）
@@ -596,3 +597,12 @@ M2.6-3 已完成 provider 工具调用契约、受限 Agent 循环和 `tool_call
 | `SYSTEM_PROMPT` / `SYSTEM_PROMPT_FILE` | 空 / 空 | 覆盖人设；显式文件不存在或为空会启动报错 |
 
 > 本批不新增 migration（开发与运行库均为 schema v14）；所有新功能在默认配置下保持原有行为，日志不记录聊天正文、图片内容、URL 或密钥。
+
+### 10.5 QQ 空间发表（`/qzone post`，owner-only）
+
+- 命令仅在 owner 私聊入口处理，群聊与非 owner 私聊不回复、不计数、不调用发送；帮助文本展示用法。支持的语法：`/qzone post [--dry-run] [--private|--friends|--public] <正文>`，选项只能出现在正文之前，正文开始后的 `--xxx` 按普通文本；重复/未知选项、非 `post` 子命令、空正文返回固定用法提示，不产生发送副作用。
+- 权限默认 `ugc_right=64`（仅自己可见），`--private`=64、`--friends`=4、`--public`=1；只允许这三个值（16/128 需目标 QQ 列表，不在本命令范围）。进入选项循环前使用 `split(maxsplit=2)` 并以 `strip()` 只去正文首尾空白，保留换行、内部空格与制表符；正文按 Unicode 字符数计上限 2000 字，超限提示并不发送。
+- `--dry-run` 只返回可见范围、字数和正文预览，不调用网关；正常路径复用 `ConversationService.apply_command` 的命令收据（`(channel, channel_message_id)` 幂等，不保存正文、不写 `messages`/`outbox`），同一消息重投递不会再次发表。命令在发送前已记录收据，因此失败或超时后的同一消息不会自动重试。
+- 网关 `NapCatSelfGateway.send_qzone_msg(content, *, ugc_right=64)` 先校验正文 1–2000 字和权限集合，单次调用 `send_qzone_msg`，8 秒超时；`content` 以去首尾空白后的文本作为 `content` 字段，显式传整数 `ugc_right`（不依赖 NapCat 的默认 1）。响应只规范化 `tid`（字符串，缺失为空）和 `time`（非 bool 整数，否则 0）；任何异常、超时、非 0 `retcode` 或非法 `data` 统一包装为脱敏的 `SelfGatewayError`，不重试。
+- 失败/超时提示用户“结果未知，系统不会自动重试；请先手动检查空间是否已发出，确认未发出后再重发”；日志只记录异常类型，不记录正文、响应或 URL。成功回执只显示可见范围与 `tid`（缺失显示“未返回”）。
+- 不提供任何模型可调用的 QQ 空间发布工具；本命令不新增依赖、migration 或配置项。
