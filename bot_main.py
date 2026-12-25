@@ -40,6 +40,8 @@ from src.jobs.bedtime import BEDTIME_WINDOW, BedtimeReviewJob
 from src.jobs.daily_writing import DailyWritingJob
 from src.jobs.reading import ReadingJob
 from src.jobs.reading_share import ReadingShareJob
+from src.jobs.memory_consolidation import MemoryConsolidationJob
+from src.jobs.memory_embedding import MemoryEmbeddingJob
 from src.jobs.dreams import DreamJob
 from src.jobs.backup import DailyBackupJob
 from src.core.dream_commands import DreamCommands, is_dream_command
@@ -64,6 +66,8 @@ bedtime_job = None
 daily_writing_job = None
 reading_job = None
 reading_share_job = None
+memory_consolidation_job = None
+memory_embedding_job = None
 dream_job = None
 backup_job = None
 dream_commands = None
@@ -127,6 +131,18 @@ async def on_startup():
     if daily_writing_job is not None:
         scheduler_service.add_job('daily_writing', CronTrigger(hour=config.daily_writing_time.hour, minute=config.daily_writing_time.minute, timezone=SHANGHAI),
                                   daily_writing_job)
+    if config.memory_consolidation_enabled and memory_consolidation_job is not None:
+        scheduler_service.add_job(
+            'memory_consolidation', CronTrigger(hour=config.memory_consolidation_time.hour,
+                                              minute=config.memory_consolidation_time.minute, timezone=SHANGHAI),
+            memory_consolidation_job,
+        )
+    if config.memory_embedding_enabled and memory_embedding_job is not None:
+        scheduler_service.add_job(
+            'memory_embedding', CronTrigger(hour=config.memory_embedding_time.hour,
+                                          minute=config.memory_embedding_time.minute, timezone=SHANGHAI),
+            memory_embedding_job,
+        )
     if self_sync_job is not None:
         scheduler_service.add_job(
             'self_profile_refresh', CronTrigger(hour=4, minute=10, timezone=SHANGHAI), self_sync_job,
@@ -276,8 +292,10 @@ def scheduled_status() -> str:
     reading_share = scheduler_service.scheduler.get_job('reading_share')
     dream = scheduler_service.scheduler.get_job('daily_dream')
     backup = scheduler_service.scheduler.get_job('daily_backup')
+    consolidation = scheduler_service.scheduler.get_job('memory_consolidation')
+    embedding = scheduler_service.scheduler.get_job('memory_embedding')
     worker = scheduler_service.scheduler.get_job('outbox_flush')
-    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading or reading_share or dream or backup else '未启用'}",
+    lines = [f"业务调度：{'已启用' if morning or bedtime or writing or reading or reading_share or dream or backup or consolidation or embedding else '未启用'}",
              f"outbox：{'已启用' if worker else '未启用'}"]
     if morning is not None and morning.next_run_time is not None:
         lines.append('下次早报：' + morning.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
@@ -299,6 +317,12 @@ def scheduled_status() -> str:
                      + '（Asia/Shanghai）')
     if backup is not None and backup.next_run_time is not None:
         lines.append('下次备份：' + backup.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
+                     + '（Asia/Shanghai）')
+    if consolidation is not None and consolidation.next_run_time is not None:
+        lines.append('下次记忆整理：' + consolidation.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
+                     + '（Asia/Shanghai）')
+    if embedding is not None and embedding.next_run_time is not None:
+        lines.append('下次记忆向量回填：' + embedding.next_run_time.astimezone(SHANGHAI).strftime('%Y-%m-%d %H:%M:%S')
                      + '（Asia/Shanghai）')
     return '\n'.join(lines)
 
@@ -322,6 +346,17 @@ if __name__ == "__main__":
     scheduler_service = SchedulerService(DEFAULT_DB)
     outbox_service = OutboxService(DEFAULT_DB, send_proactive, policy=config.outbox)
     json_llm = JsonLLMProvider(llm_client.client.with_options(timeout=30), config.openai.model, usage=usage_recorder)
+    memory_consolidation_job = MemoryConsolidationJob(
+        DEFAULT_DB, config.owner_qq, json_llm, consolidation_time=config.memory_consolidation_time,
+    )
+    if config.memory_embedding_enabled:
+        from src.core.embedding_service import EmbeddingService
+        from src.providers.embeddings import LocalBGEEmbeddingProvider
+
+        embedding_service = EmbeddingService(
+            DEFAULT_DB, LocalBGEEmbeddingProvider(config.embedding_model_path),
+        )
+        memory_embedding_job = MemoryEmbeddingJob(DEFAULT_DB, config.owner_qq, embedding_service)
     tool_provider = OpenAIToolProvider(llm_client.client, config.openai.model, usage=usage_recorder)
     tool_loop = build_tool_loop(
         DEFAULT_DB, outbox=outbox_service, json_llm=json_llm, provider=tool_provider,

@@ -44,7 +44,12 @@ def _normalized_content(value: str) -> str:
 class MemoryConsolidationJob:
     def __init__(
         self, db_path: Path | str, owner_id: str, llm: JsonLLMProvider, *, clock=None,
+        consolidation_time: time = CONSOLIDATION_TIME,
     ):
+        if (not isinstance(consolidation_time, time) or consolidation_time.tzinfo is not None
+                or consolidation_time.second != 0 or consolidation_time.microsecond != 0):
+            raise ValueError("consolidation_time must be a local time with minute precision")
+        self.consolidation_time = consolidation_time
         self.db_path = Path(db_path)
         self.owner_id = str(owner_id).strip()
         if not self.owner_id:
@@ -238,7 +243,7 @@ class MemoryConsolidationJob:
         day = run_date if run_date is not None else local.date()
         if type(day) is not date or day > local.date():
             raise ValueError("run_date must be today or a past calendar date")
-        if not dry_run and day == local.date() and local.time() < CONSOLIDATION_TIME:
+        if not dry_run and day == local.date() and local.time() < self.consolidation_time:
             return None
         if not dry_run:
             existing = await asyncio.to_thread(self._load_ledger, day)

@@ -89,6 +89,14 @@ class Config:
         )
 
         self.reading_enabled = TypeAdapter(bool).validate_python(os.getenv('READING_ENABLED', 'true'))
+        self.memory_consolidation_enabled = TypeAdapter(bool).validate_python(
+            os.getenv('MEMORY_CONSOLIDATION_ENABLED', 'false')
+        )
+        self.memory_consolidation_time = _time_setting('MEMORY_CONSOLIDATION_TIME', '23:50')
+        self.memory_embedding_enabled = TypeAdapter(bool).validate_python(
+            os.getenv('MEMORY_EMBEDDING_ENABLED', 'false')
+        )
+        self.memory_embedding_time = _time_setting('MEMORY_EMBEDDING_TIME', '23:55')
 
         default_media_root = ROOT_DIR / 'napcat_manual' / 'napcat' / 'cache'
         configured_roots = tuple(
